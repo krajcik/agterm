@@ -68,7 +68,8 @@ paths:
   `KeyboardShortcut`s. SwiftUI rebuilds menu shortcuts on the next activation, not immediately after
   `keymap reload`, and resolves stock collisions by unbinding agterm's item.
 - `go_to_session_1` through `go_to_session_9` ship on ⌘1…⌘9. When an older explicit keymap already
-  owns one of those chords, parsing leaves that positional default unbound unless the new action is mapped explicitly.
+  owns one of those chords, parsing leaves that positional default unbound unless the new action is
+  mapped explicitly.
 - `AppDelegate.applyCloseSessionChord` clears stock File > Close ⌘W while `close_session` owns it and
   restores it otherwise. Run at launch, `.agtermKeymapChanged`, asynchronously after `didBecomeActive`,
   and during menu tracking because every rebuild can reapply the collision. ⌘W is the only built-in with

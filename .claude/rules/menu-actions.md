@@ -71,7 +71,8 @@ paths:
 
 - View contains display state: font/theme, sidebar and workspace expansion, flagged/focus controls,
   split/scratch/find/quick terminal, and fullscreen. Navigate contains palettes, session/attention
-  stepping, one-based session positions 1…9, pane focus, and Dashboard. File UI tests against the menu that owns the item.
+  stepping, one-based session positions 1…9, pane focus, and Dashboard.
+  File UI tests against the menu that owns the item.
 - Workspace focus controls are mode-agnostic because membership applies when tree mode returns.
   Expand/Collapse Workspaces alone are disabled outside tree mode, in both menu and palette.
 - Dashboard uses Command-Shift-G, `BuiltinAction.dashboard`, and `toggleDashboard`; it toggles an MRU,

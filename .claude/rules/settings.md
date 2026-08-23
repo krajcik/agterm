@@ -202,7 +202,8 @@ paths:
   transient and refocus shows it; turning off leaves current hidden states. Persisted visibility changes
   already refresh the window-list cache.
 - `showSessionNumbers` defaults off and mirrors to `GhosttyApp`. An appearance broadcast rebuilds every
-  open sidebar so the number column changes live; it is GUI-only and does not alter row names or accessibility.
+  open sidebar so the number column changes live; it is GUI-only and does not alter row names or
+  accessibility.
 - `welcomeShown` records that the first-run Help-extras alert has been shown; the launch that shows it
   writes true before running any installer. `FirstRunWelcome.isDue` also requires no prior-launch state
   (`settings.json`, `workspaces.json`, `windows/`) in the state directory, so an upgrading user whose
