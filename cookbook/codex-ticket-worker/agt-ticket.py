@@ -13,8 +13,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import TracebackType
 from typing import Any
-
 
 USAGE = "usage: agt-ticket start ID"
 TASK_ID = re.compile(r"(?:#?[1-9][0-9]*|[A-Za-z][A-Za-z0-9_-]*-[1-9][0-9]*)\Z")
@@ -117,7 +117,7 @@ class WorkerLock:
         self.handlers: dict[int, Any] = {}
         self.held = False
 
-    def __enter__(self) -> WorkerLock:
+    def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
             self.path.mkdir()
@@ -138,7 +138,12 @@ class WorkerLock:
     def _signal(signum: int, _frame: Any) -> None:
         raise SystemExit(128 + signum)
 
-    def __exit__(self, _kind: Any, _value: Any, _traceback: Any) -> None:
+    def __exit__(
+        self,
+        _kind: type[BaseException] | None,
+        _value: BaseException | None,
+        _traceback: TracebackType | None,
+    ) -> None:
         for signum, handler in self.handlers.items():
             signal.signal(signum, handler)
         if self.held:

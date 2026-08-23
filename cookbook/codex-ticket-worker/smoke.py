@@ -10,10 +10,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
-
+from typing import Any
 
 CLI = Path(__file__).with_name("agt-ticket.py")
 USAGE = "usage: agt-ticket start ID"
