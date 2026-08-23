@@ -116,6 +116,26 @@ final class SidebarStatusBlinkTests: XCTestCase {
                      "going idle must remove the animation, not leave a hidden view pulsing")
     }
 
+    func testSessionNumbersUseOneAlignedNonAccessibleColumn() throws {
+        GhosttyApp.shared.setShowSessionNumbers(true)
+        defer { GhosttyApp.shared.setShowSessionNumbers(false) }
+        let store = try XCTUnwrap(library.activeStore)
+        let workspace = try XCTUnwrap(store.currentWorkspaceID)
+        var sessions = [try XCTUnwrap(store.activeSession)]
+        sessions += (2...10).compactMap { store.addSession(toWorkspace: workspace, cwd: "/\($0)") }
+        buildSidebar(for: store)
+
+        let first = try renderedRow(forSession: sessions[0].id).cell
+        let ninth = try renderedRow(forSession: sessions[8].id).cell
+        let tenth = try renderedRow(forSession: sessions[9].id).cell
+        XCTAssertEqual(first.numberField.stringValue, "1")
+        XCTAssertEqual(ninth.numberField.stringValue, "9")
+        XCTAssertEqual(tenth.numberField.stringValue, "10")
+        XCTAssertEqual(first.numberWidthConstraint.constant, tenth.numberWidthConstraint.constant)
+        XCTAssertEqual(first.textField?.stringValue, sessions[0].displayName, "the number is not part of rename text")
+        XCTAssertFalse(first.numberField.isAccessibilityElement(), "the decorative number stays out of VoiceOver")
+    }
+
     /// Mirrors `StatusIconView.blinkKey`, which is private; the non-nil assertions below fail loudly if the
     /// two ever drift, so a renamed key cannot make these tests pass vacuously.
     private static let blinkKey = "agent-status-blink"

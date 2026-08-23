@@ -254,6 +254,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// The sidebar row-text point size, nil for `defaultSidebarFontSize`; the row height scales with it
     /// (`sidebarRowHeight(fontSize:)`). Independent of `interfaceFontSize`.
     public var sidebarFontSize: Double?
+    /// Whether sidebar session rows show their one-based Navigable Session position; nil = off.
+    public var showSessionNumbers: Bool?
     /// The palette, picker and session-switcher text point size, nil for `defaultInterfaceFontSize`.
     /// Panel widths scale with it (`InterfaceMetrics`). Independent of `sidebarFontSize`.
     public var interfaceFontSize: Double?
@@ -289,6 +291,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 confirmCloseSession: Bool? = nil, closeGraceUndoEnabled: Bool? = nil,
                 autoFollowAttention: String? = nil,
                 autoFollowStayOnActive: Bool? = nil, sidebarFontSize: Double? = nil,
+                showSessionNumbers: Bool? = nil,
                 interfaceFontSize: Double? = nil, quickTerminalSizePercent: Int? = nil,
                 hiddenInterfaceElements: [String]? = nil,
                 autoHideSidebarInactiveWindows: Bool? = nil, welcomeShown: Bool? = nil) {
@@ -328,6 +331,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.autoFollowAttention = autoFollowAttention
         self.autoFollowStayOnActive = autoFollowStayOnActive
         self.sidebarFontSize = sidebarFontSize
+        self.showSessionNumbers = showSessionNumbers
         self.interfaceFontSize = interfaceFontSize
         self.quickTerminalSizePercent = quickTerminalSizePercent
         self.hiddenInterfaceElements = hiddenInterfaceElements

@@ -992,13 +992,23 @@ final class ControlAPIUITests: ControlAPITestCase {
         XCTAssertEqual(((last["result"] as? [String: Any])?["id"] as? String)?.lowercased(),
                        secondID.uuidString.lowercased(), "last should select the last session: \(last)")
         XCTAssertTrue(pollActiveSessionID(secondID, timeout: 10), "the last session should become active")
+
+        let positioned = try sendCommand(#"{"cmd":"session.go","args":{"to":"1"}}"#)
+        XCTAssertEqual(((positioned["result"] as? [String: Any])?["id"] as? String)?.lowercased(),
+                       firstID.uuidString.lowercased(), "position 1 should select the first session: \(positioned)")
+        XCTAssertTrue(pollActiveSessionID(firstID, timeout: 10), "position 1 should become active")
+
+        let outOfRange = try sendCommand(#"{"cmd":"session.go","args":{"to":"3"}}"#)
+        XCTAssertEqual(outOfRange["ok"] as? Bool, false, "an out-of-range position should fail: \(outOfRange)")
+        XCTAssertEqual(outOfRange["error"] as? String, "session position 3 is out of range")
+        XCTAssertTrue(pollActiveSessionID(firstID, timeout: 2), "a failed position should preserve selection")
     }
 
     // session.go with an unknown direction returns the structured guard and does not change the selection.
     func testSessionGoInvalidDirectionErrors() throws {
         let response = try sendCommand(#"{"cmd":"session.go","args":{"to":"sideways"}}"#)
         XCTAssertEqual(response["ok"] as? Bool, false, "an invalid direction should fail: \(response)")
-        XCTAssertEqual(response["error"] as? String, "session.go requires --to next|prev|first|last|next-attention|prev-attention",
+        XCTAssertEqual(response["error"] as? String, "session.go requires --to next|prev|first|last|next-attention|prev-attention|N",
                        "should return the direction guard: \(response)")
     }
 

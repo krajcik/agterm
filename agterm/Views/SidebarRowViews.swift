@@ -5,6 +5,11 @@ import AppKit
 /// `cell.imageView` (2x2 grid for a workspace, outlined terminal for a session), so AppKit re-tints it white on
 /// a selected row; the name is `cell.textField`, which the rename and selection wiring drives.
 final class SidebarCellView: NSTableCellView {
+    /// Decorative one-based Navigable Session position shown before the icon when enabled.
+    let numberField = NSTextField(labelWithString: "")
+    var numberWidthConstraint: NSLayoutConstraint!
+    var numberGapConstraint: NSLayoutConstraint!
+
     /// Trailing unseen-notification count — a session's `unseenCount` or a collapsed workspace's roll-up; 0 hides.
     let badge = BadgeView()
 
@@ -29,6 +34,14 @@ final class SidebarCellView: NSTableCellView {
         guard let addButton, let addButtonWidthConstraint else { return }
         addButton.isHidden = !visible
         addButtonWidthConstraint.constant = visible ? Self.addButtonWidth : 0
+    }
+
+    func setSessionNumber(_ number: Int?, width: CGFloat) {
+        numberField.stringValue = number.map(String.init) ?? ""
+        numberField.font = .monospacedDigitSystemFont(ofSize: GhosttyApp.shared.sidebarFontSize, weight: .regular)
+        numberField.isHidden = number == nil
+        numberWidthConstraint.constant = number == nil ? 0 : width
+        numberGapConstraint.constant = number == nil ? 0 : 4
     }
 
     // hover tracking for the "+" reveal, workspace cells only (session cells have no button to show)
@@ -70,6 +83,7 @@ final class SidebarCellView: NSTableCellView {
             ? (app.terminalSelectionForegroundColor ?? .white)
             : (app.terminalForegroundColor ?? .labelColor)
         textField?.textColor = color
+        numberField.textColor = color.withAlphaComponent(selected ? 0.75 : 0.55)
         let iconAlpha: CGFloat = selected ? 0.85 : 0.6
         imageView?.contentTintColor = color.withAlphaComponent(iconAlpha)
         addButton?.contentTintColor = color.withAlphaComponent(iconAlpha)

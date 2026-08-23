@@ -372,18 +372,33 @@ struct ControlDispatcherTests {
             cmd: .sessionGo,
             args: ControlArgs(to: "sideways")
         ))
+        let zero = await dispatcher.dispatch(ControlRequest(cmd: .sessionGo, args: ControlArgs(to: "0")))
+        let negative = await dispatcher.dispatch(ControlRequest(cmd: .sessionGo, args: ControlArgs(to: "-2")))
         let missingName = await dispatcher.dispatch(ControlRequest(cmd: .sessionRename, target: "session"))
 
         #expect(missingDirection == ControlResponse(
             ok: false,
-            error: "session.go requires --to next|prev|first|last|next-attention|prev-attention"
+            error: "session.go requires --to next|prev|first|last|next-attention|prev-attention|N"
         ))
         #expect(badDirection == ControlResponse(
             ok: false,
-            error: "session.go requires --to next|prev|first|last|next-attention|prev-attention"
+            error: "session.go requires --to next|prev|first|last|next-attention|prev-attention|N"
         ))
+        #expect(zero == ControlResponse(ok: false, error: "session.go position must be greater than 0"))
+        #expect(negative == ControlResponse(ok: false, error: "session.go position must be greater than 0"))
         #expect(missingName == ControlResponse(ok: false, error: "session.rename requires a name"))
         #expect(actions.calls.isEmpty)
+    }
+
+    @Test func sessionGoRoutesPositionThroughActions() async {
+        let actions = MockControlActions()
+        let response = await ControlDispatcher(actions: actions).dispatch(ControlRequest(
+            cmd: .sessionGo,
+            args: ControlArgs(window: "win", to: "3")
+        ))
+
+        #expect(response == ControlResponse(ok: true))
+        #expect(actions.calls == [.sessionGo(window: "win", .position(3))])
     }
 
     @Test func workspaceCommandsRouteThroughActions() async {

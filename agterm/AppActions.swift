@@ -426,6 +426,7 @@ final class AppActions {
     func selectPreviousSession() { navigatePlain(.previous) }
     func selectFirstSession() { navigatePlain(.first) }
     func selectLastSession() { navigatePlain(.last) }
+    func selectSession(at position: Int) { navigatePlain(.position(position)) }
 
     /// Step the CURRENT workspace prev/next through the sidebar's visible order and select its first session,
     /// through shared `navigateWorkspace` so the menu, the palette and `workspace.go` can't drift. Notes the

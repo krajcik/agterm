@@ -194,6 +194,9 @@ extension ControlServer: ControlActions {
     func goSession(window: String?, direction: SessionNavigation) -> ControlResponse {
         // relative nav acts on the store's current selection: no session target, just the frontmost/`--window` store.
         resolver.resolvePlacementStore(window) { store in
+            if case .position(let position) = direction, store.navigableSession(at: position) == nil {
+                return ControlResponse(ok: false, error: "session position \(position) is out of range")
+            }
             store.navigateSession(direction)
             guard let id = store.selectedSessionID else {
                 return ControlResponse(ok: false, error: "no session to navigate")

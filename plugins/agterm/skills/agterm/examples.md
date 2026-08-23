@@ -884,6 +884,7 @@ a RUNNING program is refused instead: a message is replaceable, a program is not
 
 ```bash
 agtermctl session go --to next            # step selection to the next session
+agtermctl session go --to 3               # select the third session in the current filtered order
 agtermctl session go --to next-attention  # jump to the next blocked/completed session
 agtermctl workspace go --to next          # step a whole workspace, landing on its first session
 agtermctl workspace go --to prev          # wraps at both ends; no --target, it is relative

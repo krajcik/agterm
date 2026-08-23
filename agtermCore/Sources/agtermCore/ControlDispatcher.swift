@@ -326,10 +326,17 @@ public struct ControlDispatcher {
         case .sessionSelect:
             return actions.selectSession(request.target, window: request.args?.window)
         case .sessionGo:
-            guard let dir = (request.args?.to).flatMap(SessionNavigation.init(wire:)) else {
-                return ControlResponse(ok: false, error: "session.go requires --to next|prev|first|last|next-attention|prev-attention")
+            let destination = request.args?.to
+            if let destination, let position = Int(destination), position <= 0 {
+                return ControlResponse(ok: false, error: "session.go position must be greater than 0")
             }
-            return actions.goSession(window: request.args?.window, direction: dir)
+            guard let direction = destination.flatMap(SessionNavigation.init(wire:)) else {
+                return ControlResponse(
+                    ok: false,
+                    error: "session.go requires --to next|prev|first|last|next-attention|prev-attention|N"
+                )
+            }
+            return actions.goSession(window: request.args?.window, direction: direction)
         case .sessionClose:
             if let targets = request.args?.targets {
                 guard !targets.isEmpty else {

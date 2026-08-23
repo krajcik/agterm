@@ -365,6 +365,15 @@ extension agtermApp {
                 Button { actions.selectLastSession() } label: { Label("Last Session", systemImage: "arrow.down.to.line") }
                     .keyboardShortcut(shortcut(for: .lastSession))
                     .disabled(!PaletteCommand.lastSession.isEnabled(in: context))
+                Menu("Go to Session Position") {
+                    ForEach(PaletteCommand.sessionPositions, id: \.self) { command in
+                        if let position = command.sessionPosition, let action = command.builtinAction {
+                            Button(command.title) { actions.selectSession(at: position) }
+                                .keyboardShortcut(shortcut(for: action))
+                                .disabled(!command.isEnabled(in: context))
+                        }
+                    }
+                }
                 // step between WORKSPACES, landing on each one's first session. keyless, rebindable via
                 // previous_workspace/next_workspace; control workspace.go. tree mode only, like the
                 // expansion items in View — flagged mode renders no workspace rows to step through.

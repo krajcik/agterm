@@ -62,6 +62,7 @@ final class SettingsModel {
         applyInactivePaneMute()
         applySidebarBackgroundShift()
         applySidebarFontSize()
+        applyShowSessionNumbers()
         applyInterfaceFontSize()
         applyQuickTerminalSizePercent()
         applyBaseFontSize()
@@ -209,6 +210,7 @@ final class SettingsModel {
     func setInactivePaneMuteStrength(_ value: Int?) { settings.inactivePaneMuteStrength = value; persistAndApply() }
     func setSidebarBackgroundShift(_ value: Int?) { settings.sidebarBackgroundShift = value; persistAndApply() }
     func setSidebarFontSize(_ value: Double?) { settings.sidebarFontSize = value; persistAndApply() }
+    func setShowSessionNumbers(_ value: Bool?) { settings.showSessionNumbers = value; persistAndApply() }
     func setInterfaceFontSize(_ value: Double?) { settings.interfaceFontSize = value; persistAndApply() }
     func setQuickTerminalSizePercent(_ value: Int?) {
         settings.quickTerminalSizePercent = value
@@ -608,6 +610,7 @@ final class SettingsModel {
         applyInactivePaneMute()
         applySidebarBackgroundShift()
         applySidebarFontSize()
+        applyShowSessionNumbers()
         applyInterfaceFontSize()
         applyQuickTerminalSizePercent()
         applyBaseFontSize()
@@ -695,6 +698,10 @@ final class SettingsModel {
 
     private func applySidebarFontSize() {
         GhosttyApp.shared.setSidebarFontSize(settings.effectiveSidebarFontSize)
+    }
+
+    private func applyShowSessionNumbers() {
+        GhosttyApp.shared.setShowSessionNumbers(settings.showSessionNumbers == true)
     }
 
     private func applyInterfaceFontSize() {

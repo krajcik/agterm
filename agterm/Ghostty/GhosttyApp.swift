@@ -59,6 +59,8 @@ final class GhosttyApp {
     /// Coordinator reads it in `handleSingleClick`, and the disclosure triangle ignores it because AppKit
     /// toggles that natively. Settings-mirrored like `toolbarMode`.
     private(set) var workspaceRowClickExpands: Bool = true
+    /// Whether session rows show their one-based Navigable Session position; off by default.
+    private(set) var showSessionNumbers = false
     /// Whether a restored pane re-runs its last clean-quit foreground command; the surface factories read it to
     /// decide whether to feed that command as `initial_input`. Affects only the next restore — no live
     /// re-render notification.
@@ -193,6 +195,10 @@ final class GhosttyApp {
 
     func setWorkspaceRowClickExpands(_ enabled: Bool) {
         workspaceRowClickExpands = enabled
+    }
+
+    func setShowSessionNumbers(_ enabled: Bool) {
+        showSessionNumbers = enabled
     }
 
     func setRestoreRunningCommand(_ enabled: Bool) {

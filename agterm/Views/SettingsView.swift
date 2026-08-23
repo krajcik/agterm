@@ -406,6 +406,10 @@ private struct InterfaceSettingsView: View {
         Form {
             twoColumnSection("Title Bar", elements: InterfaceElement.allCases.filter { $0.section == .titleBar })
             twoColumnSection("Sidebar", elements: InterfaceElement.allCases.filter { $0.section == .sidebar })
+            Section("Session List") {
+                Toggle("Show session numbers", isOn: showSessionNumbers)
+                    .accessibilityIdentifier("settings-session-numbers")
+            }
             Section("Multiple Windows") {
                 Toggle("Show sidebar only in the active window", isOn: autoHideSidebarInactiveWindows)
                     .accessibilityIdentifier("settings-auto-hide-inactive-sidebars")
@@ -428,6 +432,11 @@ private struct InterfaceSettingsView: View {
     private var autoHideSidebarInactiveWindows: Binding<Bool> {
         Binding(get: { model.settings.autoHideSidebarInactiveWindows ?? false },
                 set: { model.setAutoHideSidebarInactiveWindows($0 ? true : nil) })
+    }
+
+    private var showSessionNumbers: Binding<Bool> {
+        Binding(get: { model.settings.showSessionNumbers == true },
+                set: { model.setShowSessionNumbers($0 ? true : nil) })
     }
 
     /// The quick-terminal panel's share of the screen; nil is the built-in size, not a percentage.

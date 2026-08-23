@@ -40,6 +40,8 @@ extension WorkspaceSidebar.Coordinator {
         // glyph: each branch assigns it in full, and an idle round-trip restarts the blink on reload.
         applyBadge(toCell: cell, count: 0)
         cell.setAddButtonVisible(false)
+        let number = sessionNumberPresentation(for: node.id)
+        cell.setSessionNumber(node.kind == .session ? number.position : nil, width: number.width)
         switch node.kind {
         case .workspace:
             let workspace = store.workspaces.first(where: { $0.id == node.id })
@@ -128,6 +130,15 @@ extension WorkspaceSidebar.Coordinator {
         cell.addSubview(icon)
         cell.imageView = icon
 
+        let numberField = cell.numberField
+        numberField.translatesAutoresizingMaskIntoConstraints = false
+        numberField.alignment = .right
+        numberField.lineBreakMode = .byClipping
+        numberField.setContentHuggingPriority(.required, for: .horizontal)
+        numberField.setContentCompressionResistancePriority(.required, for: .horizontal)
+        numberField.setAccessibilityElement(false)
+        cell.addSubview(numberField)
+
         let field = NSTextField(labelWithString: "")
         field.translatesAutoresizingMaskIntoConstraints = false
         field.lineBreakMode = .byTruncatingTail
@@ -152,8 +163,15 @@ extension WorkspaceSidebar.Coordinator {
         badge.setContentCompressionResistancePriority(.required, for: .horizontal)
         cell.addSubview(badge)
 
+        let numberWidth = numberField.widthAnchor.constraint(equalToConstant: 0)
+        let numberGap = icon.leadingAnchor.constraint(equalTo: numberField.trailingAnchor)
+        cell.numberWidthConstraint = numberWidth
+        cell.numberGapConstraint = numberGap
         var constraints: [NSLayoutConstraint] = [
-            icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+            numberField.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+            numberField.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            numberWidth,
+            numberGap,
             icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),

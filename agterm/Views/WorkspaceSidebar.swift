@@ -186,6 +186,9 @@ struct WorkspaceSidebar: NSViewRepresentable {
         /// The sidebar font size last applied (row height + row fonts). `.agtermAppearanceChanged` fires for
         /// every settings change, so `appearanceChanged` compares against this and rebuilds only on a change.
         private var lastSidebarFontSize: CGFloat = CGFloat(AppSettings.defaultSidebarFontSize)
+        private var lastShowSessionNumbers = false
+        private var sessionPositions: [UUID: Int] = [:]
+        private var sessionNumberWidth: CGFloat = 0
 
         /// Centered hint floating over the empty outline in flagged mode; hidden otherwise.
         private weak var emptyStateLabel: NSTextField?
@@ -198,6 +201,7 @@ struct WorkspaceSidebar: NSViewRepresentable {
             // seed from the live mirror (SettingsModel applies the persisted size before any sidebar is
             // built) so the first appearanceChanged doesn't rebuild for no change.
             lastSidebarFontSize = GhosttyApp.shared.sidebarFontSize
+            lastShowSessionNumbers = GhosttyApp.shared.showSessionNumbers
             renameController.onRenameEnded = { [weak self] in self?.focusActiveTerminal() }
             // the menu/palette can't reach the inline editor directly, so they post a notification. Scoped
             // by `object: store`: the handlers' selected-session guard is NOT a per-window scope, so an
@@ -260,7 +264,7 @@ struct WorkspaceSidebar: NSViewRepresentable {
         }
 
         @objc private func appearanceChanged() {
-            applySidebarFontSizeIfChanged()
+            applySidebarLayoutIfChanged()
             refreshSelectionAppearance()
             applyThemeAppearance()
             // a settings change may have flipped the badge-visibility toggle; reconcile reloads those rows.
@@ -279,12 +283,34 @@ struct WorkspaceSidebar: NSViewRepresentable {
         /// Re-apply the row height + fonts when the sidebar font-size setting changed. The size is not part
         /// of `reconcile`'s per-row content diff, so it needs an explicit row-height update plus a full
         /// `rebuildAndReload` to re-run the cell builder, guarded on the tracked value.
-        private func applySidebarFontSizeIfChanged() {
+        private func applySidebarLayoutIfChanged() {
             let size = GhosttyApp.shared.sidebarFontSize
-            guard size != lastSidebarFontSize else { return }
-            lastSidebarFontSize = size
-            outlineView?.rowHeight = AppSettings.sidebarRowHeight(fontSize: size)
+            let showNumbers = GhosttyApp.shared.showSessionNumbers
+            guard size != lastSidebarFontSize || showNumbers != lastShowSessionNumbers else { return }
+            if size != lastSidebarFontSize {
+                lastSidebarFontSize = size
+                outlineView?.rowHeight = AppSettings.sidebarRowHeight(fontSize: size)
+            }
+            lastShowSessionNumbers = showNumbers
             rebuildAndReload()
+        }
+
+        func sessionNumberPresentation(for id: UUID) -> (position: Int?, width: CGFloat) {
+            (sessionPositions[id], sessionNumberWidth)
+        }
+
+        private func updateSessionNumberPresentation() {
+            guard GhosttyApp.shared.showSessionNumbers else {
+                sessionPositions = [:]
+                sessionNumberWidth = 0
+                return
+            }
+            let sessions = store.navigableSessions
+            sessionPositions = Dictionary(uniqueKeysWithValues: sessions.enumerated().map { ($0.element.id, $0.offset + 1) })
+            guard !sessions.isEmpty else { sessionNumberWidth = 0; return }
+            let digits = String(sessions.count).count
+            let font = NSFont.monospacedDigitSystemFont(ofSize: GhosttyApp.shared.sidebarFontSize, weight: .regular)
+            sessionNumberWidth = ceil((String(repeating: "8", count: digits) as NSString).size(withAttributes: [.font: font]).width)
         }
 
         /// Re-apply the status glyph on every visible session row so a global agent-status color change
@@ -463,6 +489,7 @@ struct WorkspaceSidebar: NSViewRepresentable {
         /// identity and expansion state stay stable, then reloads the outline preserving expansion.
         func rebuildAndReload() {
             guard let outline = outlineView else { return }
+            updateSessionNumberPresentation()
 
             // flagged mode: flat, non-expandable session rows; no workspace nodes, so they leave the cache.
             if store.sidebarMode == .flagged {

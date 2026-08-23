@@ -63,6 +63,14 @@ final class SessionNavUITests: XCTestCase {
         app.typeKey(.downArrow, modifierFlags: [.command, .option])
         usleep(500_000)
         XCTAssertEqual(ttyAfterCommand(named: "next"), secondTTY, "Opt+Cmd+Down selects the next session")
+
+        app.typeKey("1", modifierFlags: .command)
+        usleep(500_000)
+        XCTAssertEqual(ttyAfterCommand(named: "position-1"), firstTTY, "Cmd+1 selects the first session")
+
+        app.typeKey("2", modifierFlags: .command)
+        usleep(500_000)
+        XCTAssertEqual(ttyAfterCommand(named: "position-2"), secondTTY, "Cmd+2 selects the second session")
     }
 
     /// Polls until a query resolves to `expected` matching elements.

@@ -142,6 +142,8 @@ paths:
   set; next/previous wrap, and missing/invalid selection chooses its first item.
 - The same scope drives `session.go`, menu/palette navigation, Ctrl-Tab candidates (while preserving MRU
   order), and the Ctrl-P session palette. This supersedes global navigation that revealed hidden targets.
+- Optional session numbers are a separate, non-accessible column before the icon. They use the one-based
+  `navigableSessions` order, ignore workspace collapse, and size every visible row to the set's maximum digit count.
 - `selectSession` calls `disableFocusIfSelectionOutsideSet`. An explicit hidden selection, notification,
   move, or close disables filtering but keeps the set, keeping active session and
   `currentWorkspaceID` visible. It is a no-op while filtering is off, selection is nil/in-set, or mode is

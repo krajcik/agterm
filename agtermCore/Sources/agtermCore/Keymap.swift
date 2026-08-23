@@ -171,6 +171,17 @@ public func parseKeymap(_ text: String) -> (keymap: Keymap, diagnostics: [Keymap
         line.alternatives.contains { $0.keybind.first == newDashboardChord }
     }
     if !dashboardMapped, oldConfigUsesNewDashboardChord { compatibilityUnbound.insert(.dashboard) }
+    for action in BuiltinAction.sessionPositions {
+        guard let chord = action.defaultChord else { continue }
+        let actionMapped = resolved.overrides.contains { $0.action == action }
+            || resolved.alternatives[action] != nil || resolved.unbound.contains(action)
+        let oldConfigUsesChord = resolved.overrides.contains { $0.action != action && $0.chord == chord }
+            || resolved.alternatives.contains { owner, entry in
+                owner != action && entry.alternatives.contains { $0.keybind.first == chord }
+            }
+            || commandLines.contains { line in line.alternatives.contains { $0.keybind.first == chord } }
+        if !actionMapped, oldConfigUsesChord { compatibilityUnbound.insert(action) }
+    }
     let builtinOverrides = resolveBuiltinOverrides(resolved.overrides, unbound: compatibilityUnbound,
                                                    alternatives: resolved.alternatives, diagnostics: &diagnostics)
 

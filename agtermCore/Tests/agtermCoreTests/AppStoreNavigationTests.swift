@@ -74,6 +74,20 @@ struct AppStoreNavigationTests {
         #expect(store.selectedSessionID == ids.first!)
     }
 
+    @Test func navigateToPositionUsesOneBasedNavigableOrder() {
+        let (store, ids) = Self.makeNavTree()
+        store.navigateSession(.position(3))
+        #expect(store.selectedSessionID == ids[2])
+    }
+
+    @Test func navigateToPositionRejectsInvalidPositionsWithoutChangingSelection() {
+        let (store, ids) = Self.makeNavTree()
+        store.selectSession(ids[1])
+        store.navigateSession(.position(0))
+        store.navigateSession(.position(5))
+        #expect(store.selectedSessionID == ids[1])
+    }
+
     @Test func navigateWithNoSelectionLandsOnFirst() {
         let (store, ids) = Self.makeNavTree()
         store.selectSession(nil)
@@ -134,6 +148,10 @@ struct AppStoreNavigationTests {
         #expect(SessionNavigation(wire: "next-attention") == .nextAttention)
         #expect(SessionNavigation(wire: "prev-attention") == .previousAttention)
         #expect(SessionNavigation(wire: "previous-attention") == .previousAttention)
+        #expect(SessionNavigation(wire: "3") == .position(3))
+        #expect(SessionNavigation(wire: "0") == nil)
+        #expect(SessionNavigation(wire: "-1") == nil)
+        #expect(SessionNavigation(wire: "3x") == nil)
         #expect(SessionNavigation(wire: "sideways") == nil)
     }
 
@@ -309,6 +327,25 @@ struct AppStoreNavigationTests {
         #expect(store.selectedSessionID == ids[0])
         store.navigateSession(.first)
         #expect(store.selectedSessionID == ids[0])
+    }
+
+    @Test func navigateToPositionUsesFocusAndFlaggedScopeButIgnoresCollapse() {
+        let (store, ids) = Self.makeNavTree()
+        let work = store.workspace(forSession: ids[0])!
+        work.isExpanded = false
+        store.navigateSession(.position(2))
+        #expect(store.selectedSessionID == ids[1])
+
+        store.setFocusedWorkspace(work.id)
+        store.navigateSession(.position(2))
+        #expect(store.selectedSessionID == ids[1])
+
+        store.clearFocus()
+        store.setFlag(true, forSession: ids[1])
+        store.setFlag(true, forSession: ids[3])
+        store.setSidebarMode(.flagged)
+        store.navigateSession(.position(2))
+        #expect(store.selectedSessionID == ids[3])
     }
 
     @Test func navigateAttentionScopesToFocusedWorkspace() {

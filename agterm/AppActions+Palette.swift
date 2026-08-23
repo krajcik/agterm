@@ -31,6 +31,7 @@ extension AppActions {
             activeWorkspaceMarked: activeStore?.isCurrentWorkspaceFocusMember == true,
             activeWorkspaceCollapsed: activeStore?.isCurrentWorkspaceCollapsed == true,
             canStepWorkspaces: activeStore?.canStepWorkspaces == true,
+            navigableSessionCount: activeStore?.navigableSessions.count ?? 0,
             activeSessionHasSplit: activeStore?.activeSession?.hasSplit == true,
             activeSplitAxis: activeStore?.activeSession?.splitAxis,
             hasPendingClose: activeStore?.pendingCloseSummary != nil,
@@ -64,6 +65,10 @@ extension AppActions {
 
     /// The action behind a palette row, ungated: both callers apply `PaletteCommand.isEnabled(in:)` first.
     private func dispatch(_ command: PaletteCommand) {
+        if let position = command.sessionPosition {
+            selectSession(at: position)
+            return
+        }
         switch command {
         case .newSession: newSession()
         case .newWorkspace: newWorkspace()
@@ -83,6 +88,9 @@ extension AppActions {
         case .nextWorkspace: selectNextWorkspace()
         case .firstSession: selectFirstSession()
         case .lastSession: selectLastSession()
+        case .goToSession1, .goToSession2, .goToSession3, .goToSession4, .goToSession5,
+             .goToSession6, .goToSession7, .goToSession8, .goToSession9:
+            return
         case .showAttention: openAttentionPalette()
         case .toggleSplit: toggleSplit()
         case .toggleHorizontalSplit: toggleHorizontalSplit()
