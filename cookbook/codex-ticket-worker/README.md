@@ -15,7 +15,7 @@ process arguments.
 
 ## Requirements
 
-- agterm 0.8.0 or later. This recipe uses `session new --after`, which shipped in 0.8.0.
+- agterm 0.23.0 or later. This recipe reads `tree.realized`, which shipped in 0.23.0.
 - Python 3.10 or later, using only the standard library.
 - Git, `veans`, and the Codex CLI on `PATH`.
 - A repository-root `.veans.yml` whose root `project_id` and `view_id` are positive integers. The file

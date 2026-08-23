@@ -367,6 +367,9 @@ def main(argv: list[str]) -> int:
     except SafeStop as error:
         print(f"agt-ticket: {error}{diagnostics(context)}", file=sys.stderr)
         return 1
+    except SystemExit:
+        print(f"agt-ticket: interrupted{diagnostics(context)}", file=sys.stderr)
+        raise
     except OSError as error:
         location = f" at {error.filename}" if error.filename else ""
         print(f"agt-ticket: filesystem operation failed{location}{diagnostics(context)}", file=sys.stderr)

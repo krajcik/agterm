@@ -7,6 +7,7 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,9 @@ SHIM = r'''#!__PYTHON__
 import json
 import os
 import shlex
+import signal
 import sys
+import time
 from pathlib import Path
 
 name = Path(sys.argv[0]).name
@@ -63,6 +66,10 @@ if name == "veans":
             }],
         }))
     elif args[:1] == ["claim"]:
+        if scenario.startswith("signal_"):
+            os.kill(os.getppid(), getattr(signal, scenario.removeprefix("signal_")))
+            time.sleep(0.1)
+            sys.exit(0)
         if scenario == "claim_fail":
             print("claim failed", file=sys.stderr)
             sys.exit(1)
@@ -387,6 +394,17 @@ def partial_failures() -> None:
                 assert any(item["args"][:2] == ["session", "new"] for item in logged)
             if scenario == "unrealized_session":
                 assert "session=new-session" in result.stderr, result.stderr
+
+    for signal_name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        with smoke_case(f"signal_{signal_name}") as case:
+            result = invoke(case["caller"], case["env"], "start", "33")
+            assert result.returncode == 128 + getattr(signal, signal_name), result
+            assert "stage=worktree-created" in result.stderr, result.stderr
+            assert "ticket=#33" in result.stderr, result.stderr
+            assert "branch=agt/p6-33" in result.stderr, result.stderr
+            assert f"worktree={case['worker']}" in result.stderr, result.stderr
+            assert case["worker"].is_dir(), signal_name
+            assert not (case["common"] / "agt-ticket-locks" / "p6-33").exists()
 
 
 def main() -> None:
