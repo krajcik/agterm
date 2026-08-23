@@ -46,7 +46,7 @@ Run the command inside a clean, named Git branch in an agterm Session:
 ```sh
 agt-ticket start 33
 agt-ticket start '#33'
-agt-ticket start CHECKAVTO-129
+agt-ticket start PROJECT-129
 ```
 
 Exit 0 means the Codex Session was confirmed running. Exit 1 is an operational safe stop, with the last

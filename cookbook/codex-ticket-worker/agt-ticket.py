@@ -185,7 +185,7 @@ def find_backlog(veans: str, root: Path, project_id: int, view_id: int) -> int:
     return matches[0]["id"]
 
 
-def validate_task(task: Any, project_id: int, view_id: int, index: int, backlog_id: int) -> str:
+def validate_task(task: Any, project_id: int, view_id: int, index: int, backlog_id: int) -> None:
     if not isinstance(task, dict):
         raise SafeStop("ticket lookup must return an object")
     if task.get("project_id") != project_id or task.get("index") != index:
@@ -199,8 +199,6 @@ def validate_task(task: Any, project_id: int, view_id: int, index: int, backlog_
     )
     if task.get("done") is not False or not in_backlog:
         raise SafeStop("ticket is not an open task in the configured Backlog bucket")
-    identifier = task.get("identifier")
-    return identifier if isinstance(identifier, str) and identifier else f"#{index}"
 
 
 def verify_claim(claim: Any, project_id: int, index: int) -> None:
@@ -273,7 +271,8 @@ def start(raw_id: str, context: dict[str, str]) -> int:
 
     backlog_id = find_backlog(veans, root, project_id, view_id)
     task = json_output([veans, "show", ticket_arg], root, "ticket lookup")
-    display_id = validate_task(task, project_id, view_id, requested_index, backlog_id)
+    validate_task(task, project_id, view_id, requested_index, backlog_id)
+    display_id = ticket_arg
     context["ticket"] = display_id
 
     worker = f"p{project_id}-{requested_index}"
@@ -362,6 +361,10 @@ def main(argv: list[str]) -> int:
         return start(argv[1], context)
     except SafeStop as error:
         print(f"agt-ticket: {error}{diagnostics(context)}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        location = f" at {error.filename}" if error.filename else ""
+        print(f"agt-ticket: filesystem operation failed{location}{diagnostics(context)}", file=sys.stderr)
         return 1
 
 

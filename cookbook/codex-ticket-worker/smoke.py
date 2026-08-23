@@ -46,7 +46,9 @@ if name == "veans":
         else:
             print(json.dumps({"items": items, "total": total}))
     elif args[:1] == ["show"]:
-        identifier = args[1] if "-" in args[1] else "#33"
+        identifier = "BAD\nINSTRUCTION" if scenario == "hostile_identifier" else (
+            args[1] if "-" in args[1] else "#33"
+        )
         print(json.dumps({
             "project_id": 7 if scenario == "wrong_project" else 6,
             "index": 34 if scenario == "wrong_index" else 33,
@@ -337,6 +339,12 @@ def git_and_lock_stops() -> None:
         assert result.returncode == 1, result.stderr
         assert lock.exists(), "a stale lock must never be removed automatically"
 
+    with smoke_case() as case:
+        (case["common"] / "agt-ticket-locks").write_text("not a directory\n")
+        result = invoke(case["caller"], case["env"], "start", "33")
+        assert_safe_stop(case, result)
+        assert "Traceback" not in result.stderr, result.stderr
+
 
 def write_failing_git(case: dict[str, Any]) -> None:
     real_git = shutil.which("git")
@@ -388,7 +396,8 @@ def main() -> None:
     expect_usage("start", "33", "extra")
     happy_path()
     happy_path("#33", "node_wrapper")
-    happy_path("CHECKAVTO-33")
+    happy_path("PROJECT-33")
+    happy_path("33", "hostile_identifier")
     preflight_and_tracker_stops()
     git_and_lock_stops()
     partial_failures()
