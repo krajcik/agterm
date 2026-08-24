@@ -1,25 +1,29 @@
 # Codex ticket worker
 
-Start one Vikunja Backlog ticket in its own Git worktree and nearby agterm Session running Codex.
+Choose a Vikunja Backlog or Todo ticket and run it in an isolated Codex worktree and agterm Session.
 
 ## What it does
 
-`agt-ticket start ID` validates the current Git repository and its `.veans.yml`, finds the configured
-view's single `Backlog` bucket, and accepts only an open ticket in that bucket. It creates the canonical
-branch `agt/p<project>-<index>` and sibling worktree `<main>-worktrees/p<project>-<index>`, claims the
-ticket from that worktree, then starts Codex in a Session immediately after the caller.
+`agt-ticket start [ID]` starts or resumes one deterministic worker. With an ID it goes straight to that
+ticket. Without an ID it opens the blocking native agterm picker with one flat list of open Backlog and
+Todo tickets; each row shows the source bucket in its subtitle.
 
-Success is reported only after one delayed `agtermctl tree` check sees the new Session realized with
-Codex in the foreground. Ticket titles, descriptions, and comments are never used in paths, names, or
-process arguments.
+The worker identity is always `p<project>-<index>`, with branch `agt/p<project>-<index>` and sibling
+worktree `<main>-worktrees/p<project>-<index>`. The command reconstructs progress from Vikunja, Git, and
+the live agterm tree, so retries do not need a state file and do not create duplicate workers.
 
 ## Requirements
 
-- agterm 0.23.0 or later. This recipe reads `tree.realized`, which shipped in 0.23.0.
+- agterm 0.23.0 or later. This recipe uses the blocking native picker and reads `tree.realized` and
+  `tree.foreground`.
 - Python 3.10 or later, using only the standard library.
 - Git, `veans`, and the Codex CLI on `PATH`.
-- A repository-root `.veans.yml` whose root `project_id` and `view_id` are positive integers. The file
-  must also be available in a newly created Git worktree so `veans claim` can run there.
+- A repository-root `.veans.yml` with positive integer `project_id`, `view_id`, and distinct positive
+  integer `buckets.todo`, `buckets.in_progress`, `buckets.in_review`, `buckets.done`, and
+  `buckets.scrapped` values. The file must also exist in a newly created worktree so `veans claim` can
+  run there.
+- Exactly one bucket named `Backlog` in the configured view. Its ID is discovered through `veans api`;
+  the Todo ID comes from `.veans.yml`.
 
 ## Setup
 
@@ -30,10 +34,9 @@ mkdir -p "$HOME/bin"
 ln -s "$PWD/cookbook/codex-ticket-worker/agt-ticket.py" "$HOME/bin/agt-ticket"
 ```
 
-Add `$HOME/bin` to `PATH` if it is not already there. If `agtermctl` is elsewhere, set `AGTERMCTL` to
-its executable path before invoking `agt-ticket`.
+Add `$HOME/bin` to `PATH` if needed. Set `AGTERMCTL` when `agtermctl` is installed outside `PATH`.
 
-Run the bundled public-CLI smoke check after installation or local edits:
+Run the public-CLI smoke check after installation or local edits:
 
 ```sh
 cookbook/codex-ticket-worker/smoke.py
@@ -41,41 +44,52 @@ cookbook/codex-ticket-worker/smoke.py
 
 ## Usage
 
-Run the command inside a clean, named Git branch in an agterm Session:
+Run inside an agterm Session:
 
 ```sh
+agt-ticket start
 agt-ticket start 33
 agt-ticket start '#33'
 agt-ticket start PROJECT-129
 ```
 
-Exit 0 means the Codex Session was confirmed running. Exit 1 is an operational safe stop, with the last
-confirmed stage and identifiers on stderr. Invalid operations, missing IDs, malformed IDs, and extra
-arguments print `usage: agt-ticket start ID` and exit 2.
+The no-ID form offers only unfinished tasks whose single membership in the configured view is either
+Backlog or Todo. Picker cancellation, an empty list, or an unknown result exits 1 without changing
+Vikunja, Git, or agterm.
+
+Exit 0 means a new Codex Session was confirmed or an existing one was selected. Exit 1 is an operational
+safe stop with the last confirmed state on stderr. Invalid syntax prints `usage: agt-ticket start [ID]`
+and exits 2.
 
 ## How it works
 
-The CLI reads only `project_id` and `view_id` from `.veans.yml`; it delegates all HTTP access to
-`veans`. Before any creation it verifies the configured Backlog bucket, ticket, clean caller, branch,
-canonical path, branch registration, worktree registration, and a per-worker directory lock under the
-Git common directory.
+For a new Backlog or Todo ticket, the caller must be on a clean named branch. The command creates the
+canonical worktree from the caller's local HEAD, runs `veans claim` inside it, then creates a Session
+with Codex bound through `session new --command`.
 
-The mutation order is fixed: `git worktree add`, `veans claim` from that worktree, then `agtermctl
-session new`. The Session command is produced with `shlex.join` from the absolute Codex path, `-C`, the
-canonical worktree, and a fixed ticket-ID-only prompt. The lock records its PID and start time and is
-removed only by the process that created it on normal or handled-signal exit.
+On every retry, the command holds a per-worker directory lock and compares the ticket bucket and exact
+`veans:branch:` label with `git worktree list --porcelain` and the live agterm tree:
+
+- Backlog or Todo with the canonical worktree resumes at `veans claim`.
+- In Progress with the exact canonical label reuses its worktree, or restores a missing worktree from
+  the existing branch.
+- A single realized Session at the canonical worktree with Codex in the foreground is selected instead
+  of creating another one.
+- In Review, Done, Scrapped, conflicting labels, stale Git registrations, occupied paths, a non-Codex
+  Session, or multiple matching Sessions stop with diagnostics and no repair or cleanup.
+
+Only the ticket ID enters worker identifiers and the fixed Codex prompt. Ticket descriptions and comments
+are never read; titles are sent only to the local picker.
 
 ## Limits
 
-This tracer bullet creates new workers only. Any existing canonical branch, path, registration, or lock
-is a safe stop; resume and classification belong to the next increment. A stale lock is reported for
-manual inspection and is never removed automatically.
+The picker is one flat native list because the public `agtermctl pick` contract has no tabs or Tab event.
+This recipe does not change or rebuild AgTerm and does not provide its own TUI.
 
-Creating a worker changes real state: it adds a branch and worktree, claims the Vikunja ticket, and
-opens a Session. A failure after any of those steps preserves the confirmed state and reports it; the
-recipe never removes worktrees, deletes branches, reverses claims, closes Sessions, stashes, fetches,
-pulls, rebases, or otherwise rolls back automatically.
+Creating a new worker changes real state: it adds a branch and worktree, claims the ticket, and opens a
+Session. Partial failures preserve completed steps for the next retry. The recipe never removes worktrees,
+deletes branches, reverses claims, closes Sessions, stashes, fetches, pulls, rebases, prunes stale metadata,
+or automatically removes a stale lock.
 
-The bucket request deliberately reads one page of up to 1000 items and refuses an incomplete response.
-There must be exactly one `Backlog` bucket in the configured view. Interactive selection, existing-worker
-resume, cleanup, and finish commands are outside this recipe.
+The bucket request reads one page of up to 1000 items and refuses an incomplete response. Unknown or
+contradictory combinations are safe stops; they require manual inspection.

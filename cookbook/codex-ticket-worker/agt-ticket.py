@@ -16,7 +16,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any
 
-USAGE = "usage: agt-ticket start ID"
+USAGE = "usage: agt-ticket start [ID]"
 TASK_ID = re.compile(r"(?:#?[1-9][0-9]*|[A-Za-z][A-Za-z0-9_-]*-[1-9][0-9]*)\Z")
 PROMPT = """Implement Vikunja ticket {ticket}.
 
@@ -33,9 +33,11 @@ class SafeStop(Exception):
     """An expected operational stop whose message is safe to print."""
 
 
-def run(argv: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def run(
+    argv: list[str], cwd: Path | None = None, stdin: str | None = None
+) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
+        return subprocess.run(argv, cwd=cwd, input=stdin, capture_output=True, text=True, check=False)
     except OSError:
         raise SafeStop(f"could not start {Path(argv[0]).name}") from None
 
@@ -73,13 +75,36 @@ def config_value(text: str, key: str) -> int:
     return int(match.group(1))
 
 
-def parse_config(root: Path) -> tuple[int, int]:
+def section_value(text: str, section: str, key: str) -> int:
+    lines = text.splitlines()
+    headers = [index for index, line in enumerate(lines) if line == f"{section}:"]
+    if len(headers) != 1:
+        raise SafeStop(f".veans.yml must contain exactly one root {section} section")
+    values = []
+    for line in lines[headers[0] + 1 :]:
+        if line and not line[0].isspace():
+            break
+        match = re.fullmatch(rf"[ \t]+{re.escape(key)}:[ \t]*([1-9][0-9]*)[ \t]*", line)
+        if match:
+            values.append(int(match.group(1)))
+    if len(values) != 1:
+        raise SafeStop(f".veans.yml must contain exactly one positive integer {section}.{key}")
+    return values[0]
+
+
+def parse_config(root: Path) -> tuple[int, int, dict[str, int]]:
     path = root / ".veans.yml"
     try:
         text = path.read_text()
     except OSError:
         raise SafeStop(f"tracker config is unavailable: {path}") from None
-    return config_value(text, "project_id"), config_value(text, "view_id")
+    statuses = {
+        key: section_value(text, "buckets", key)
+        for key in ("todo", "in_progress", "in_review", "done", "scrapped")
+    }
+    if len(set(statuses.values())) != len(statuses):
+        raise SafeStop(".veans.yml bucket ids must be distinct")
+    return config_value(text, "project_id"), config_value(text, "view_id"), statuses
 
 
 def normalize_task_id(value: str) -> tuple[str, int]:
@@ -156,7 +181,9 @@ class WorkerLock:
             self.held = False
 
 
-def find_backlog(veans: str, root: Path, project_id: int, view_id: int) -> int:
+def find_source_buckets(
+    veans: str, root: Path, project_id: int, view_id: int, todo_id: int
+) -> dict[int, str]:
     payload = json_output(
         [
             veans,
@@ -187,42 +214,189 @@ def find_backlog(veans: str, root: Path, project_id: int, view_id: int) -> int:
     ]
     if len(matches) != 1:
         raise SafeStop("configured view must contain exactly one Backlog bucket")
-    return matches[0]["id"]
+    todo = [
+        item
+        for item in items
+        if isinstance(item, dict)
+        and item.get("id") == todo_id
+        and item.get("project_view_id") == view_id
+        and isinstance(item.get("title"), str)
+        and item["title"]
+    ]
+    if len(todo) != 1:
+        raise SafeStop("configured Todo bucket is missing from the configured view")
+    if matches[0]["id"] == todo_id:
+        raise SafeStop("Backlog and Todo must be different buckets")
+    return {matches[0]["id"]: "Backlog", todo_id: todo[0]["title"]}
 
 
-def validate_task(task: Any, project_id: int, view_id: int, index: int, backlog_id: int) -> None:
+def source_bucket(task: Any, view_id: int, sources: dict[int, str]) -> tuple[int, str] | None:
+    buckets = task.get("buckets") if isinstance(task, dict) else None
+    if not isinstance(buckets, list):
+        return None
+    matches = [
+        bucket
+        for bucket in buckets
+        if isinstance(bucket, dict)
+        and bucket.get("project_view_id") == view_id
+    ]
+    if len(matches) != 1 or matches[0].get("id") not in sources:
+        return None
+    bucket_id = matches[0]["id"]
+    return bucket_id, sources[bucket_id]
+
+
+def validate_identity(task: Any, project_id: int, index: int) -> None:
     if not isinstance(task, dict):
         raise SafeStop("ticket lookup must return an object")
     if task.get("project_id") != project_id or task.get("index") != index:
         raise SafeStop("ticket does not match the configured project and requested index")
+
+
+def current_bucket(task: dict[str, Any], view_id: int) -> int:
     buckets = task.get("buckets")
-    in_backlog = isinstance(buckets, list) and any(
-        isinstance(bucket, dict)
-        and bucket.get("id") == backlog_id
-        and bucket.get("project_view_id") == view_id
+    if not isinstance(buckets, list):
+        raise SafeStop("ticket buckets must be an array")
+    matches = [
+        bucket
         for bucket in buckets
+        if isinstance(bucket, dict)
+        and bucket.get("project_view_id") == view_id
+        and type(bucket.get("id")) is int
+        and bucket["id"] > 0
+    ]
+    if len(matches) != 1:
+        raise SafeStop("ticket must belong to exactly one bucket in the configured view")
+    return matches[0]["id"]
+
+
+def task_state(
+    task: dict[str, Any], view_id: int, sources: dict[int, str], statuses: dict[str, int]
+) -> str:
+    bucket_id = current_bucket(task, view_id)
+    done = task.get("done")
+    if bucket_id == statuses["done"]:
+        if done is not True:
+            raise SafeStop("Done ticket has a contradictory done flag")
+        return "done"
+    if bucket_id == statuses["scrapped"]:
+        if done is not True:
+            raise SafeStop("Scrapped ticket has a contradictory done flag")
+        return "scrapped"
+    if done is not False:
+        raise SafeStop("ticket is completed outside the configured Done or Scrapped bucket")
+    if bucket_id in sources:
+        return sources[bucket_id].lower()
+    if bucket_id == statuses["in_progress"]:
+        return "in-progress"
+    if bucket_id == statuses["in_review"]:
+        return "in-review"
+    raise SafeStop("ticket is in an unsupported bucket")
+
+
+def pick_ticket(
+    veans: str,
+    agtermctl: str,
+    root: Path,
+    project_id: int,
+    view_id: int,
+    sources: dict[int, str],
+) -> str:
+    tasks = json_output([veans, "list"], root, "ticket list")
+    if not isinstance(tasks, list):
+        raise SafeStop("ticket list must return an array")
+    rows = []
+    for task in tasks:
+        bucket = source_bucket(task, view_id, sources)
+        index = task.get("index") if isinstance(task, dict) else None
+        title = task.get("title") if isinstance(task, dict) else None
+        if (
+            isinstance(task, dict)
+            and task.get("project_id") == project_id
+            and task.get("done") is False
+            and type(index) is int
+            and index > 0
+            and isinstance(title, str)
+            and bucket is not None
+        ):
+            identifier = task.get("identifier")
+            display_id = identifier if isinstance(identifier, str) and TASK_ID.fullmatch(identifier) else f"#{index}"
+            rows.append({"id": display_id, "label": f"{display_id}  {title}", "subtitle": bucket[1]})
+    if not rows:
+        raise SafeStop("Backlog and Todo contain no open tickets")
+    result = run(
+        [
+            agtermctl,
+            "pick",
+            "--prompt",
+            "Choose ticket",
+            "--window",
+            os.environ["AGTERM_WINDOW_ID"],
+            "--socket",
+            os.environ["AGTERM_SOCKET"],
+        ],
+        root,
+        json.dumps(rows),
     )
-    if task.get("done") is not False or not in_backlog:
-        raise SafeStop("ticket is not an open task in the configured Backlog bucket")
+    if result.returncode == 2:
+        raise SafeStop("ticket picker was cancelled")
+    if result.returncode != 0:
+        raise SafeStop(f"ticket picker failed (exit {result.returncode})")
+    try:
+        choice = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        raise SafeStop("ticket picker returned invalid JSON") from None
+    selected = choice.get("id") if isinstance(choice, dict) and choice.get("result") == "picked" else None
+    if selected not in {row["id"] for row in rows}:
+        raise SafeStop("ticket picker returned an unknown ticket")
+    return selected
 
 
-def verify_claim(claim: Any, project_id: int, index: int) -> None:
-    if not isinstance(claim, dict) or claim.get("project_id") != project_id or claim.get("index") != index:
-        raise SafeStop("claim returned a ticket other than the requested one")
-    if claim.get("done") is not False:
-        raise SafeStop("claim returned a completed ticket")
+def branch_labels(task: dict[str, Any]) -> list[str]:
+    labels = task.get("labels")
+    if not isinstance(labels, list):
+        return []
+    return [
+        title
+        for label in labels
+        if isinstance(label, dict)
+        and isinstance((title := label.get("title")), str)
+        and title.startswith("veans:branch:")
+    ]
 
 
-def find_session(tree: Any, session_id: str) -> dict[str, Any] | None:
+def verify_claim(
+    claim: Any,
+    project_id: int,
+    view_id: int,
+    index: int,
+    statuses: dict[str, int],
+    branch: str,
+) -> None:
+    validate_identity(claim, project_id, index)
+    if claim.get("done") is not False or current_bucket(claim, view_id) != statuses["in_progress"]:
+        raise SafeStop("claim did not move the ticket to In Progress")
+    if branch_labels(claim) != [f"veans:branch:{branch}"]:
+        raise SafeStop("claim did not return the single canonical branch label")
+
+
+def session_nodes(tree: Any) -> list[dict[str, Any]]:
     try:
         workspaces = tree["result"]["tree"]["workspaces"]
     except (KeyError, TypeError):
-        return None
-    for workspace in workspaces if isinstance(workspaces, list) else []:
+        raise SafeStop("agterm tree returned an invalid session tree") from None
+    if not isinstance(workspaces, list):
+        raise SafeStop("agterm tree workspaces must be an array")
+    nodes = []
+    for workspace in workspaces:
         for session_node in workspace.get("sessions", []) if isinstance(workspace, dict) else []:
-            if isinstance(session_node, dict) and session_node.get("id") == session_id:
-                return session_node
-    return None
+            if isinstance(session_node, dict):
+                nodes.append(session_node)
+    return nodes
+
+
+def find_session(tree: Any, session_id: str) -> dict[str, Any] | None:
+    return next((node for node in session_nodes(tree) if node.get("id") == session_id), None)
 
 
 def is_codex(argv: Any, codex: str) -> bool:
@@ -236,47 +410,162 @@ def is_codex(argv: Any, codex: str) -> bool:
     )
 
 
-def guard_worker_state(git: str, root: Path, branch: str, path: Path, entries: list[dict[str, str]]) -> None:
+def process_name(argv: Any) -> str:
+    return Path(argv[0]).name if isinstance(argv, list) and argv and isinstance(argv[0], str) else "unknown"
+
+
+def same_path(left: str | Path, right: str | Path) -> bool:
+    return os.path.realpath(os.path.abspath(left)) == os.path.realpath(os.path.abspath(right))
+
+
+def inspect_worker(
+    git: str, root: Path, branch: str, path: Path, entries: list[dict[str, str]]
+) -> tuple[bool, dict[str, str] | None]:
     branch_check = run([git, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"], root)
     if branch_check.returncode not in (0, 1):
         raise SafeStop(f"could not inspect branch {branch}")
-    registered = any(
-        entry.get("branch") == f"refs/heads/{branch}"
-        or os.path.abspath(entry.get("worktree", "")) == os.path.abspath(path)
-        for entry in entries
+    branch_ref = f"refs/heads/{branch}"
+    by_branch = [entry for entry in entries if entry.get("branch") == branch_ref]
+    by_path = [entry for entry in entries if same_path(entry.get("worktree", ""), path)]
+    if len(by_branch) > 1 or len(by_path) > 1:
+        raise SafeStop("canonical branch or worktree has multiple Git registrations")
+    if by_branch and by_path and by_branch[0] is not by_path[0]:
+        raise SafeStop("canonical branch and path point to different Git worktrees")
+    registration = (by_branch or by_path or [None])[0]
+    if registration:
+        if registration.get("branch") != branch_ref or not same_path(registration["worktree"], path):
+            raise SafeStop("canonical branch is registered at another path or path uses another branch")
+        if "prunable" in registration or not path.is_dir():
+            raise SafeStop("canonical worktree registration is stale")
+    elif os.path.lexists(path):
+        raise SafeStop(f"canonical path is occupied but unregistered: {shlex.quote(str(path))}")
+    branch_exists = branch_check.returncode == 0
+    if registration and not branch_exists:
+        raise SafeStop("canonical worktree exists but its branch is missing")
+    return branch_exists, registration
+
+
+def select_session(agtermctl: str, root: Path, session_id: str) -> None:
+    output(
+        [
+            agtermctl,
+            "session",
+            "select",
+            "--target",
+            session_id,
+            "--window",
+            os.environ["AGTERM_WINDOW_ID"],
+            "--socket",
+            os.environ["AGTERM_SOCKET"],
+        ],
+        root,
+        "session selection",
     )
-    if branch_check.returncode == 0 or os.path.lexists(path) or registered:
-        quoted = shlex.quote(str(path))
+
+
+def reconcile_session(
+    agtermctl: str,
+    codex: str,
+    root: Path,
+    worker: str,
+    worker_path: Path,
+    display_id: str,
+    context: dict[str, str],
+) -> tuple[str, str]:
+    window = os.environ["AGTERM_WINDOW_ID"]
+    socket = os.environ["AGTERM_SOCKET"]
+    tree_args = [agtermctl, "tree", "--json", "--window", window, "--socket", socket]
+    tree = json_output(tree_args, root, "session lookup")
+    matches = [
+        node
+        for node in session_nodes(tree)
+        if isinstance(node.get("cwd"), str) and same_path(node["cwd"], worker_path)
+    ]
+    if len(matches) > 1:
+        details = ", ".join(
+            f"{node.get('id', '?')}:{node.get('name', '?')}:{process_name(node.get('foreground'))}"
+            for node in matches
+        )
+        raise SafeStop(f"multiple sessions use the canonical worktree: {details}")
+    if matches:
+        node = matches[0]
+        session_id = node.get("id")
+        if not isinstance(session_id, str) or not session_id:
+            raise SafeStop("matching session has no valid id")
+        context["session"] = session_id
+        select_session(agtermctl, root, session_id)
+        if node.get("realized") is True and is_codex(node.get("foreground"), codex):
+            context["stage"] = "confirmed"
+            return "resumed", session_id
         raise SafeStop(
-            f"worker state already exists; inspect with `git branch --list {shlex.quote(branch)}`, "
-            f"`git worktree list --porcelain`, and `ls -ld {quoted}`"
+            "canonical worktree is occupied by a non-Codex session "
+            f"{session_id} foreground={process_name(node.get('foreground'))}"
         )
 
+    prompt = PROMPT.format(ticket=display_id)
+    session_command = shlex.join([codex, "-C", str(worker_path), prompt])
+    session_result = json_output(
+        [
+            agtermctl,
+            "session",
+            "new",
+            "--cwd",
+            str(worker_path),
+            "--name",
+            worker,
+            "--command",
+            session_command,
+            "--after",
+            os.environ["AGTERM_SESSION_ID"],
+            "--window",
+            window,
+            "--socket",
+            socket,
+        ],
+        root,
+        "session creation",
+    )
+    try:
+        session_id = session_result["result"]["id"]
+    except (KeyError, TypeError):
+        raise SafeStop("session creation returned no session id") from None
+    if not isinstance(session_id, str) or not session_id:
+        raise SafeStop("session creation returned an invalid session id")
+    context.update(stage="session-created", session=session_id)
+    time.sleep(0.25)
+    node = find_session(json_output(tree_args, root, "session verification"), session_id)
+    if (
+        not node
+        or not isinstance(node.get("cwd"), str)
+        or not same_path(node["cwd"], worker_path)
+        or node.get("realized") is not True
+        or not is_codex(node.get("foreground"), codex)
+    ):
+        raise SafeStop("created session is not realized with Codex in the foreground")
+    context["stage"] = "confirmed"
+    return "started", session_id
 
-def start(raw_id: str, context: dict[str, str]) -> int:
-    ticket_arg, requested_index = normalize_task_id(raw_id)
-    context.update(stage="preflight", ticket=ticket_arg)
 
+def start(raw_id: str | None, context: dict[str, str]) -> int:
+    context["stage"] = "preflight"
     git = executable("git")
     root_text = output([git, "rev-parse", "--show-toplevel"], Path.cwd(), "git repository lookup")
     root = Path(root_text)
-    project_id, view_id = parse_config(root)
+    project_id, view_id, statuses = parse_config(root)
     veans = executable("veans")
     agtermctl = executable("agtermctl", os.environ.get("AGTERMCTL", ""))
     codex = executable("codex")
 
     required_environment = ("AGTERM_SESSION_ID", "AGTERM_WINDOW_ID", "AGTERM_SOCKET")
-    if os.environ.get("AGTERM_ENABLED") != "1" or any(not os.environ.get(key) for key in required_environment):
+    if os.environ.get("AGTERM_ENABLED") != "1" or any(
+        not os.environ.get(key) for key in required_environment
+    ):
         raise SafeStop("run inside an agterm session with its session, window, and socket identifiers")
-    branch_now = output([git, "branch", "--show-current"], root, "current branch lookup")
-    if not branch_now:
-        raise SafeStop("caller must be on a named branch")
-    if output([git, "status", "--porcelain"], root, "working tree lookup"):
-        raise SafeStop("caller worktree must be clean, including untracked files")
-
-    backlog_id = find_backlog(veans, root, project_id, view_id)
-    task = json_output([veans, "show", ticket_arg], root, "ticket lookup")
-    validate_task(task, project_id, view_id, requested_index, backlog_id)
+    sources = find_source_buckets(veans, root, project_id, view_id, statuses["todo"])
+    if raw_id is None:
+        raw_id = pick_ticket(veans, agtermctl, root, project_id, view_id, sources)
+    ticket_arg, requested_index = normalize_task_id(raw_id)
+    context["ticket"] = ticket_arg
     display_id = ticket_arg
     context["ticket"] = display_id
 
@@ -290,80 +579,81 @@ def start(raw_id: str, context: dict[str, str]) -> int:
         root,
         "git common directory lookup",
     ))
-    context.update(worker=worker, branch=branch, worktree=str(worker_path), status="backlog")
+    context.update(worker=worker, branch=branch, worktree=str(worker_path))
 
     with WorkerLock(common / "agt-ticket-locks" / worker):
         context["stage"] = "locked"
-        guard_worker_state(git, root, branch, worker_path, entries)
-        caller_head = output([git, "rev-parse", "HEAD"], root, "caller HEAD lookup")
-        worker_path.parent.mkdir(parents=True, exist_ok=True)
-        created = run([git, "worktree", "add", "-b", branch, str(worker_path), caller_head], root)
-        if created.returncode != 0:
-            raise SafeStop(f"git worktree add failed (exit {created.returncode})")
-        context["stage"] = "worktree-created"
+        task = json_output([veans, "show", display_id], root, "ticket lookup")
+        validate_identity(task, project_id, requested_index)
+        status = task_state(task, view_id, sources, statuses)
+        context["status"] = status
+        if status == "in-review":
+            raise SafeStop("ticket is already In Review; inspect its canonical branch and worktree")
+        if status in {"done", "scrapped"}:
+            raise SafeStop(f"ticket is already {status}")
 
-        claim = json_output([veans, "claim", display_id], worker_path, "ticket claim")
-        verify_claim(claim, project_id, requested_index)
-        context.update(stage="claimed", status="in-progress")
+        entries = worktrees(git, root)
+        branch_exists, registration = inspect_worker(git, root, branch, worker_path, entries)
+        if status in {name.lower() for name in sources.values()}:
+            if branch_labels(task):
+                raise SafeStop("unclaimed ticket already has a branch label")
+            if registration:
+                pass
+            elif branch_exists:
+                raise SafeStop("canonical branch exists without a confirmed worktree or claim")
+            else:
+                branch_now = output([git, "branch", "--show-current"], root, "current branch lookup")
+                if not branch_now:
+                    raise SafeStop("caller must be on a named branch when creating a worker")
+                if output([git, "status", "--porcelain"], root, "working tree lookup"):
+                    raise SafeStop("caller worktree must be clean when creating a worker")
+                caller_head = output([git, "rev-parse", "HEAD"], root, "caller HEAD lookup")
+                worker_path.parent.mkdir(parents=True, exist_ok=True)
+                created = run(
+                    [git, "worktree", "add", "-b", branch, str(worker_path), caller_head], root
+                )
+                if created.returncode != 0:
+                    raise SafeStop(f"git worktree add failed (exit {created.returncode})")
+                context["stage"] = "worktree-created"
+            claim = json_output([veans, "claim", display_id], worker_path, "ticket claim")
+            verify_claim(claim, project_id, view_id, requested_index, statuses, branch)
+            context.update(stage="claimed", status="in-progress")
+        elif status == "in-progress":
+            if branch_labels(task) != [f"veans:branch:{branch}"]:
+                raise SafeStop("In Progress ticket lacks the single canonical branch label")
+            if not branch_exists:
+                raise SafeStop("canonical branch from the ticket label does not exist")
+            if not registration:
+                worker_path.parent.mkdir(parents=True, exist_ok=True)
+                restored = run([git, "worktree", "add", str(worker_path), branch], root)
+                if restored.returncode != 0:
+                    raise SafeStop(f"git worktree restore failed (exit {restored.returncode})")
+                context["stage"] = "worktree-restored"
+        else:
+            raise SafeStop(f"ticket status is not startable: {status}")
 
-        prompt = PROMPT.format(ticket=display_id)
-        session_command = shlex.join([codex, "-C", str(worker_path), prompt])
-        socket = os.environ["AGTERM_SOCKET"]
-        window = os.environ["AGTERM_WINDOW_ID"]
-        session_result = json_output(
-            [
-                agtermctl,
-                "session",
-                "new",
-                "--cwd",
-                str(worker_path),
-                "--name",
-                worker,
-                "--command",
-                session_command,
-                "--after",
-                os.environ["AGTERM_SESSION_ID"],
-                "--window",
-                window,
-                "--socket",
-                socket,
-            ],
-            root,
-            "session creation",
+        action, session_id = reconcile_session(
+            agtermctl, codex, root, worker, worker_path, display_id, context
         )
-        try:
-            session_id = session_result["result"]["id"]
-        except (KeyError, TypeError):
-            raise SafeStop("session creation returned no session id") from None
-        if not isinstance(session_id, str) or not session_id:
-            raise SafeStop("session creation returned an invalid session id")
-        context.update(stage="session-created", session=session_id)
-
-        time.sleep(0.25)
-        tree = json_output(
-            [agtermctl, "tree", "--json", "--window", window, "--socket", socket],
-            root,
-            "session verification",
-        )
-        node = find_session(tree, session_id)
-        if not node or node.get("realized") is not True or not is_codex(node.get("foreground"), codex):
-            raise SafeStop("created session is not realized with Codex in the foreground")
-        context["stage"] = "confirmed"
 
     print(
-        "agt-ticket: started "
+        f"agt-ticket: {action} "
         f"ticket={display_id} worker={worker} branch={branch} worktree={worker_path} session={session_id}"
     )
     return 0
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[0] != "start" or not TASK_ID.fullmatch(argv[1]):
+    if (
+        len(argv) not in (1, 2)
+        or argv[0] != "start"
+        or (len(argv) == 2 and not TASK_ID.fullmatch(argv[1]))
+    ):
         print(USAGE, file=sys.stderr)
         return 2
     context: dict[str, str] = {}
     try:
-        return start(argv[1], context)
+        return start(argv[1] if len(argv) == 2 else None, context)
     except SafeStop as error:
         print(f"agt-ticket: {error}{diagnostics(context)}", file=sys.stderr)
         return 1

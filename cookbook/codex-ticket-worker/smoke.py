@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 CLI = Path(__file__).with_name("agt-ticket.py")
-USAGE = "usage: agt-ticket start ID"
+USAGE = "usage: agt-ticket start [ID]"
 SHIM = r'''#!__PYTHON__
 import json
 import os
@@ -31,14 +31,19 @@ name = Path(sys.argv[0]).name
 args = sys.argv[1:]
 scenario = os.environ.get("SMOKE_SCENARIO", "happy")
 log_path = Path(os.environ["SMOKE_LOG"])
+tracker_path = Path(os.environ["SMOKE_TRACKER_STATE"])
+stdin = sys.stdin.read() if name == "agtermctl" and args[:1] == ["pick"] else ""
 with log_path.open("a") as stream:
-    stream.write(json.dumps({"cmd": name, "args": args, "cwd": os.getcwd()}) + "\n")
+    stream.write(json.dumps({"cmd": name, "args": args, "cwd": os.getcwd(), "stdin": stdin}) + "\n")
 
 if name == "veans":
     if args[:2] == ["api", "GET"]:
-        items = [{"id": 91, "title": "Backlog", "project_view_id": 24}]
+        items = [
+            {"id": 91, "title": "Backlog", "project_view_id": 24},
+            {"id": 24, "title": "To-Do", "project_view_id": 24},
+        ]
         if scenario == "missing_backlog":
-            items = []
+            items = items[1:]
         elif scenario == "duplicate_backlog":
             items.append({"id": 92, "title": "Backlog", "project_view_id": 24})
         elif scenario == "wrong_view":
@@ -48,23 +53,73 @@ if name == "veans":
             print(json.dumps([]))
         else:
             print(json.dumps({"items": items, "total": total}))
+    elif args[:1] == ["list"]:
+        tasks = [
+            {
+                "project_id": 6,
+                "index": 33,
+                "done": False,
+                "title": "Todo task" if scenario == "picker_todo" else "Backlog task",
+                "buckets": [{
+                    "id": 24 if scenario == "picker_todo" else 91,
+                    "title": "To-Do" if scenario == "picker_todo" else "Backlog",
+                    "project_view_id": 24,
+                }],
+            },
+            {
+                "project_id": 6,
+                "index": 34,
+                "done": False,
+                "title": "Todo task",
+                "buckets": [{"id": 24, "title": "To-Do", "project_view_id": 24}],
+            },
+            {
+                "project_id": 6,
+                "index": 35,
+                "done": False,
+                "title": "Already claimed",
+                "buckets": [{"id": 25, "title": "In Progress", "project_view_id": 24}],
+            },
+            {
+                "project_id": 6,
+                "index": 36,
+                "done": False,
+                "title": "Ambiguous membership",
+                "buckets": [
+                    {"id": 91, "title": "Backlog", "project_view_id": 24},
+                    {"id": 25, "title": "In Progress", "project_view_id": 24},
+                ],
+            },
+        ]
+        print(json.dumps([] if scenario == "picker_empty" else tasks))
     elif args[:1] == ["show"]:
         identifier = "BAD\nINSTRUCTION" if scenario == "hostile_identifier" else (
             args[1] if "-" in args[1] else "#33"
         )
-        print(json.dumps({
+        task = {
             "project_id": 7 if scenario == "wrong_project" else 6,
             "index": 34 if scenario == "wrong_index" else 33,
             "identifier": identifier,
-            "done": scenario == "done_ticket",
+            "done": scenario in {"done_ticket", "scrapped_ticket"},
             "title": "must never enter argv",
             "description": "must never enter argv",
             "buckets": [{
-                "id": 92 if scenario == "outside_backlog" else 91,
-                "title": "Backlog",
+                "id": (
+                    92 if scenario == "outside_backlog"
+                    else 24 if scenario == "picker_todo"
+                    else 27 if scenario == "in_review_ticket"
+                    else 26 if scenario == "done_ticket"
+                    else 28 if scenario == "scrapped_ticket"
+                    else 91
+                ),
+                "title": "status",
                 "project_view_id": 24,
             }],
-        }))
+            "labels": [],
+        }
+        if tracker_path.exists() and scenario not in {"in_review_ticket", "done_ticket", "scrapped_ticket"}:
+            task.update(json.loads(tracker_path.read_text()))
+        print(json.dumps(task))
     elif args[:1] == ["claim"]:
         if scenario.startswith("signal_"):
             os.kill(os.getppid(), getattr(signal, scenario.removeprefix("signal_")))
@@ -77,18 +132,25 @@ if name == "veans":
         if Path.cwd() != expected:
             print("claim ran outside worker", file=sys.stderr)
             sys.exit(1)
-        print(json.dumps({
+        claimed = {
             "project_id": 6,
             "index": 33,
             "identifier": args[1],
             "done": False,
             "buckets": [{"id": 25, "project_view_id": 24}],
-        }))
+            "labels": [{"title": "veans:branch:agt/p6-33"}],
+        }
+        tracker_path.write_text(json.dumps(claimed))
+        print(json.dumps(claimed))
     else:
         print("unexpected veans call", file=sys.stderr)
         sys.exit(1)
 elif name == "agtermctl":
-    if args[:2] == ["session", "new"]:
+    if args[:1] == ["pick"]:
+        if scenario == "picker_cancel":
+            sys.exit(2)
+        print(json.dumps({"result": "picked", "id": "#999" if scenario == "picker_unknown" else "#33"}))
+    elif args[:2] == ["session", "new"]:
         if scenario == "session_fail":
             print("session failed", file=sys.stderr)
             sys.exit(1)
@@ -103,18 +165,28 @@ elif name == "agtermctl":
         Path(os.environ["SMOKE_STATE"]).write_text(json.dumps(state))
         print(json.dumps({"result": {"id": state["id"]}}))
     elif args[:2] == ["tree", "--json"]:
-        state = json.loads(Path(os.environ["SMOKE_STATE"]).read_text())
-        command = shlex.split(state["command"])
-        foreground = command
-        if scenario == "node_wrapper":
-            foreground = ["/usr/local/bin/node", os.environ["SMOKE_CODEX"], *command[1:]]
-        print(json.dumps({"result": {"tree": {"workspaces": [{"sessions": [{
-            "id": state["id"],
-            "name": state["name"],
-            "cwd": state["cwd"],
-            "realized": scenario != "unrealized_session",
-            "foreground": foreground,
-        }]}]}}}))
+        state_path = Path(os.environ["SMOKE_STATE"])
+        sessions = []
+        if state_path.exists():
+            state = json.loads(state_path.read_text())
+            command = shlex.split(state["command"])
+            foreground = command
+            if scenario == "node_wrapper":
+                foreground = ["/usr/local/bin/node", os.environ["SMOKE_CODEX"], *command[1:]]
+            elif scenario == "non_codex_session":
+                foreground = ["/bin/zsh"]
+            sessions.append({
+                "id": state["id"],
+                "name": state["name"],
+                "cwd": state["cwd"],
+                "realized": scenario != "unrealized_session",
+                "foreground": foreground,
+            })
+            if scenario == "multiple_sessions":
+                sessions.append({**sessions[0], "id": "second-session", "name": "duplicate"})
+        print(json.dumps({"result": {"tree": {"workspaces": [{"sessions": sessions}]}}}))
+    elif args[:2] == ["session", "select"]:
+        print(json.dumps({"result": {"id": args[args.index("--target") + 1]}}))
     else:
         print("unexpected agtermctl call", file=sys.stderr)
         sys.exit(1)
@@ -164,13 +236,18 @@ def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
         shims = root / "bin"
         log = root / "calls.jsonl"
         state = root / "session.json"
+        tracker_state = root / "tracker.json"
         worker = root / "sample-worktrees" / "p6-33"
 
         main.mkdir()
         git(main, "init", "-b", "main")
         git(main, "config", "user.name", "Smoke")
         git(main, "config", "user.email", "smoke@example.com")
-        (main / ".veans.yml").write_text("project_id: 6\nview_id: 24\n")
+        (main / ".veans.yml").write_text(
+            "project_id: 6\nview_id: 24\nbuckets:\n"
+            "    todo: 24\n    in_progress: 25\n    in_review: 27\n"
+            "    done: 26\n    scrapped: 28\n"
+        )
         (main / "tracked").write_text("base\n")
         git(main, "add", ".veans.yml", "tracked")
         git(main, "commit", "-m", "base")
@@ -187,6 +264,7 @@ def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
             "AGTERM_SOCKET": str(root / "agterm.sock"),
             "SMOKE_LOG": str(log),
             "SMOKE_STATE": str(state),
+            "SMOKE_TRACKER_STATE": str(tracker_state),
             "SMOKE_WORKER": str(worker),
             "SMOKE_CODEX": str(shims / "codex"),
             "SMOKE_SCENARIO": scenario,
@@ -199,6 +277,7 @@ def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
             "shims": shims,
             "log": log,
             "state": state,
+            "tracker_state": tracker_state,
             "worker": worker,
             "env": env,
             "common": common,
@@ -208,6 +287,20 @@ def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
 def calls(case: dict[str, Any]) -> list[dict[str, Any]]:
     log = case["log"]
     return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+def set_claimed(case: dict[str, Any], bucket: int = 25, labels: list[str] | None = None) -> None:
+    case["tracker_state"].write_text(json.dumps({
+        "project_id": 6,
+        "index": 33,
+        "identifier": "#33",
+        "done": bucket in {26, 28},
+        "buckets": [{"id": bucket, "project_view_id": 24}],
+        "labels": [
+            {"title": title}
+            for title in (["veans:branch:agt/p6-33"] if labels is None else labels)
+        ],
+    }))
 
 
 def happy_path(task_id: str = "33", scenario: str = "happy") -> None:
@@ -233,11 +326,12 @@ def happy_path(task_id: str = "33", scenario: str = "happy") -> None:
             ("veans", ["api", "GET"]),
             ("veans", ["show", display_id]),
             ("veans", ["claim", display_id]),
+            ("agtermctl", ["tree", "--json"]),
             ("agtermctl", ["session", "new"]),
             ("agtermctl", ["tree", "--json"]),
         ], operations
         assert Path(logged[2]["cwd"]) == worker, logged[2]
-        session_args = logged[3]["args"]
+        session_args = logged[4]["args"]
         assert session_args[session_args.index("--after") + 1] == "caller-session"
         assert session_args[session_args.index("--window") + 1] == "caller-window"
         assert session_args[session_args.index("--name") + 1] == "p6-33"
@@ -246,6 +340,35 @@ def happy_path(task_id: str = "33", scenario: str = "happy") -> None:
         assert argv[3].startswith(f"Implement Vikunja ticket {display_id}."), argv[3]
         assert "must never enter argv" not in " ".join(argv)
         assert not (case["common"] / "agt-ticket-locks" / "p6-33").exists()
+
+
+def picker_path() -> None:
+    with smoke_case() as case:
+        result = invoke(case["caller"], case["env"], "start")
+        assert result.returncode == 0, result.stderr
+        logged = calls(case)
+        picker = next(item for item in logged if item["cmd"] == "agtermctl" and item["args"][:1] == ["pick"])
+        rows = json.loads(picker["stdin"])
+        assert rows == [
+            {"id": "#33", "label": "#33  Backlog task", "subtitle": "Backlog"},
+            {"id": "#34", "label": "#34  Todo task", "subtitle": "To-Do"},
+        ], rows
+        assert ("veans", ["show", "#33"]) in [
+            (item["cmd"], item["args"][:2]) for item in logged
+        ]
+
+    with smoke_case("picker_todo") as case:
+        result = invoke(case["caller"], case["env"], "start")
+        assert result.returncode == 0, result.stderr
+        picker = next(item for item in calls(case) if item["cmd"] == "agtermctl" and item["args"][:1] == ["pick"])
+        rows = json.loads(picker["stdin"])
+        assert rows[0]["subtitle"] == "To-Do", rows
+
+    for scenario in ("picker_empty", "picker_cancel", "picker_unknown"):
+        with smoke_case(scenario) as case:
+            result = invoke(case["caller"], case["env"], "start")
+            assert result.returncode == 1, (scenario, result.stderr)
+            assert not any(item["args"][:1] == ["claim"] for item in calls(case) if item["cmd"] == "veans")
 
 
 def assert_safe_stop(case: dict[str, Any], result: subprocess.CompletedProcess[str]) -> None:
@@ -407,8 +530,77 @@ def partial_failures() -> None:
             assert not (case["common"] / "agt-ticket-locks" / "p6-33").exists()
 
 
+def retries_and_reconciliation() -> None:
+    with smoke_case("claim_fail") as case:
+        first = invoke(case["caller"], case["env"], "start", "33")
+        assert first.returncode == 1, first.stderr
+        case["env"]["SMOKE_SCENARIO"] = "happy"
+        second = invoke(case["caller"], case["env"], "start", "33")
+        assert second.returncode == 0, second.stderr
+        registrations = git(case["main"], "worktree", "list", "--porcelain")
+        assert registrations.count(f"worktree {case['worker']}") == 1, registrations
+
+    with smoke_case("session_fail") as case:
+        first = invoke(case["caller"], case["env"], "start", "33")
+        assert first.returncode == 1, first.stderr
+        (case["caller"] / "untracked").write_text("dirty\n")
+        git(case["caller"], "checkout", "--detach")
+        case["env"]["SMOKE_SCENARIO"] = "happy"
+        second = invoke(case["caller"], case["env"], "start", "33")
+        assert second.returncode == 0, second.stderr
+        assert sum(item["args"][:2] == ["session", "new"] for item in calls(case) if item["cmd"] == "agtermctl") == 2
+
+    with smoke_case() as case:
+        git(case["caller"], "branch", "agt/p6-33")
+        set_claimed(case)
+        (case["caller"] / "untracked").write_text("dirty\n")
+        result = invoke(case["caller"], case["env"], "start", "33")
+        assert result.returncode == 0, result.stderr
+        assert git(case["worker"], "branch", "--show-current") == "agt/p6-33"
+
+    with smoke_case() as case:
+        first = invoke(case["caller"], case["env"], "start", "33")
+        assert first.returncode == 0, first.stderr
+        second = invoke(case["caller"], case["env"], "start", "33")
+        assert second.returncode == 0, second.stderr
+        logged = calls(case)
+        assert sum(item["args"][:2] == ["session", "new"] for item in logged if item["cmd"] == "agtermctl") == 1
+        assert any(item["args"][:2] == ["session", "select"] for item in logged if item["cmd"] == "agtermctl")
+
+    for scenario in ("non_codex_session", "multiple_sessions"):
+        with smoke_case() as case:
+            first = invoke(case["caller"], case["env"], "start", "33")
+            assert first.returncode == 0, first.stderr
+            case["env"]["SMOKE_SCENARIO"] = scenario
+            second = invoke(case["caller"], case["env"], "start", "33")
+            assert second.returncode == 1, (scenario, second.stderr)
+            assert sum(
+                item["args"][:2] == ["session", "new"]
+                for item in calls(case)
+                if item["cmd"] == "agtermctl"
+            ) == 1
+
+    for labels in ([], ["veans:branch:other"], ["veans:branch:agt/p6-33", "veans:branch:other"]):
+        with smoke_case() as case:
+            first = invoke(case["caller"], case["env"], "start", "33")
+            assert first.returncode == 0, first.stderr
+            set_claimed(case, labels=labels)
+            second = invoke(case["caller"], case["env"], "start", "33")
+            assert second.returncode == 1, (labels, second.stderr)
+            assert sum(
+                item["args"][:2] == ["session", "new"]
+                for item in calls(case)
+                if item["cmd"] == "agtermctl"
+            ) == 1
+
+    for scenario in ("in_review_ticket", "done_ticket", "scrapped_ticket"):
+        with smoke_case(scenario) as case:
+            result = invoke(case["caller"], case["env"], "start", "33")
+            assert result.returncode == 1, (scenario, result.stderr)
+            assert not case["worker"].exists(), scenario
+
+
 def main() -> None:
-    expect_usage()
     expect_usage("launch", "33")
     expect_usage("start", "0")
     expect_usage("start", "33", "extra")
@@ -416,9 +608,11 @@ def main() -> None:
     happy_path("#33", "node_wrapper")
     happy_path("PROJECT-33")
     happy_path("33", "hostile_identifier")
+    picker_path()
     preflight_and_tracker_stops()
     git_and_lock_stops()
     partial_failures()
+    retries_and_reconciliation()
     print("smoke: public CLI scenarios passed")
 
 
