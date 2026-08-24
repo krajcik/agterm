@@ -133,6 +133,20 @@ def diagnostics(context: dict[str, str]) -> str:
     return f"; {' '.join(values)}" if values else ""
 
 
+def inspection_hint(context: dict[str, str]) -> str:
+    ticket = context.get("ticket")
+    branch = context.get("branch")
+    worktree = context.get("worktree")
+    if not ticket or not branch or not worktree:
+        return ""
+    return (
+        f"; inspect with `veans show {shlex.quote(ticket)}`, "
+        f"`git branch --list {shlex.quote(branch)}`, `git worktree list --porcelain`, "
+        f"`ls -ld {shlex.quote(worktree)}`, and "
+        "`agtermctl tree --json --window \"$AGTERM_WINDOW_ID\" --socket \"$AGTERM_SOCKET\"`"
+    )
+
+
 class WorkerLock:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -500,7 +514,8 @@ def reconcile_session(
             return "resumed", session_id
         raise SafeStop(
             "canonical worktree is occupied by a non-Codex session "
-            f"{session_id} foreground={process_name(node.get('foreground'))}"
+            f"{session_id} name={json.dumps(node.get('name'))} "
+            f"foreground={process_name(node.get('foreground'))}"
         )
 
     prompt = PROMPT.format(ticket=display_id)
@@ -655,7 +670,7 @@ def main(argv: list[str]) -> int:
     try:
         return start(argv[1] if len(argv) == 2 else None, context)
     except SafeStop as error:
-        print(f"agt-ticket: {error}{diagnostics(context)}", file=sys.stderr)
+        print(f"agt-ticket: {error}{inspection_hint(context)}{diagnostics(context)}", file=sys.stderr)
         return 1
     except SystemExit:
         print(f"agt-ticket: interrupted{diagnostics(context)}", file=sys.stderr)

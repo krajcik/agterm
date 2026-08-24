@@ -76,6 +76,16 @@ On every retry, the command holds a per-worker directory lock and compares the t
 - In Review, Done, Scrapped, conflicting labels, stale Git registrations, occupied paths, a non-Codex
   Session, or multiple matching Sessions stop with diagnostics and no repair or cleanup.
 
+Safe stops print the concrete worker identity and these read-only inspection commands with its values:
+
+```sh
+veans show '#33'
+git branch --list agt/p6-33
+git worktree list --porcelain
+ls -ld /path/to/main-worktrees/p6-33
+agtermctl tree --json --window "$AGTERM_WINDOW_ID" --socket "$AGTERM_SOCKET"
+```
+
 Only the ticket ID enters worker identifiers and the fixed Codex prompt. Ticket descriptions and comments
 are never read; titles are sent only to the local picker.
 

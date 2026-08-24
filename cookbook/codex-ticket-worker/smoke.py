@@ -590,6 +590,10 @@ def retries_and_reconciliation() -> None:
             case["env"]["SMOKE_SCENARIO"] = scenario
             second = invoke(case["caller"], case["env"], "start", "33")
             assert second.returncode == 1, (scenario, second.stderr)
+            if scenario == "non_codex_session":
+                assert 'name="p6-33"' in second.stderr, second.stderr
+                assert "`veans show '#33'`" in second.stderr, second.stderr
+                assert "`git worktree list --porcelain`" in second.stderr, second.stderr
             assert sum(
                 item["args"][:2] == ["session", "new"]
                 for item in calls(case)
