@@ -112,7 +112,13 @@ if name == "veans":
                     else 28 if scenario == "scrapped_ticket"
                     else 91
                 ),
-                "title": "status",
+                "title": (
+                    "To-Do" if scenario == "picker_todo"
+                    else "In Review" if scenario == "in_review_ticket"
+                    else "Done" if scenario == "done_ticket"
+                    else "Scrapped" if scenario == "scrapped_ticket"
+                    else "Backlog"
+                ),
                 "project_view_id": 24,
             }],
             "labels": [],
@@ -137,7 +143,7 @@ if name == "veans":
             "index": 33,
             "identifier": args[1],
             "done": False,
-            "buckets": [{"id": 25, "project_view_id": 24}],
+            "buckets": [{"id": 25, "title": "In Progress", "project_view_id": 24}],
             "labels": [{"title": "veans:branch:agt/p6-33"}],
         }
         tracker_path.write_text(json.dumps(claimed))
@@ -290,12 +296,13 @@ def calls(case: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def set_claimed(case: dict[str, Any], bucket: int = 25, labels: list[str] | None = None) -> None:
+    titles = {25: "In Progress", 26: "Done", 27: "In Review", 28: "Scrapped"}
     case["tracker_state"].write_text(json.dumps({
         "project_id": 6,
         "index": 33,
         "identifier": "#33",
         "done": bucket in {26, 28},
-        "buckets": [{"id": bucket, "project_view_id": 24}],
+        "buckets": [{"id": bucket, "title": titles[bucket], "project_view_id": 24}],
         "labels": [
             {"title": title}
             for title in (["veans:branch:agt/p6-33"] if labels is None else labels)
@@ -382,6 +389,15 @@ def assert_safe_stop(case: dict[str, Any], result: subprocess.CompletedProcess[s
 
 
 def preflight_and_tracker_stops() -> None:
+    with smoke_case() as case:
+        (case["caller"] / ".veans.yml").write_text(
+            "project_id: 6\nview_id: 24\nbuckets:\n    todo: 24\n"
+        )
+        git(case["caller"], "add", ".veans.yml")
+        git(case["caller"], "commit", "-m", "minimal tracker config")
+        result = invoke(case["caller"], case["env"], "start", "33")
+        assert result.returncode == 0, result.stderr
+
     configs = {
         "missing": None,
         "duplicate": "project_id: 6\nproject_id: 7\nview_id: 24\n",

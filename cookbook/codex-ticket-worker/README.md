@@ -18,10 +18,8 @@ the live agterm tree, so retries do not need a state file and do not create dupl
   `tree.foreground`.
 - Python 3.10 or later, using only the standard library.
 - Git, `veans`, and the Codex CLI on `PATH`.
-- A repository-root `.veans.yml` with positive integer `project_id`, `view_id`, and distinct positive
-  integer `buckets.todo`, `buckets.in_progress`, `buckets.in_review`, `buckets.done`, and
-  `buckets.scrapped` values. The file must also exist in a newly created worktree so `veans claim` can
-  run there.
+- A repository-root `.veans.yml` with positive integer `project_id`, `view_id`, and `buckets.todo`
+  values. The file must also exist in a newly created worktree so `veans claim` can run there.
 - Exactly one bucket named `Backlog` in the configured view. Its ID is discovered through `veans api`;
   the Todo ID comes from `.veans.yml`.
 

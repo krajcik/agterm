@@ -92,19 +92,17 @@ def section_value(text: str, section: str, key: str) -> int:
     return values[0]
 
 
-def parse_config(root: Path) -> tuple[int, int, dict[str, int]]:
+def parse_config(root: Path) -> tuple[int, int, int]:
     path = root / ".veans.yml"
     try:
         text = path.read_text()
     except OSError:
         raise SafeStop(f"tracker config is unavailable: {path}") from None
-    statuses = {
-        key: section_value(text, "buckets", key)
-        for key in ("todo", "in_progress", "in_review", "done", "scrapped")
-    }
-    if len(set(statuses.values())) != len(statuses):
-        raise SafeStop(".veans.yml bucket ids must be distinct")
-    return config_value(text, "project_id"), config_value(text, "view_id"), statuses
+    return (
+        config_value(text, "project_id"),
+        config_value(text, "view_id"),
+        section_value(text, "buckets", "todo"),
+    )
 
 
 def normalize_task_id(value: str) -> tuple[str, int]:
@@ -253,7 +251,7 @@ def validate_identity(task: Any, project_id: int, index: int) -> None:
         raise SafeStop("ticket does not match the configured project and requested index")
 
 
-def current_bucket(task: dict[str, Any], view_id: int) -> int:
+def current_bucket(task: dict[str, Any], view_id: int) -> tuple[int, str]:
     buckets = task.get("buckets")
     if not isinstance(buckets, list):
         raise SafeStop("ticket buckets must be an array")
@@ -264,32 +262,34 @@ def current_bucket(task: dict[str, Any], view_id: int) -> int:
         and bucket.get("project_view_id") == view_id
         and type(bucket.get("id")) is int
         and bucket["id"] > 0
+        and isinstance(bucket.get("title"), str)
+        and bucket["title"]
     ]
     if len(matches) != 1:
         raise SafeStop("ticket must belong to exactly one bucket in the configured view")
-    return matches[0]["id"]
+    return matches[0]["id"], matches[0]["title"]
 
 
-def task_state(
-    task: dict[str, Any], view_id: int, sources: dict[int, str], statuses: dict[str, int]
-) -> str:
-    bucket_id = current_bucket(task, view_id)
+def task_state(task: dict[str, Any], view_id: int, sources: dict[int, str]) -> str:
+    bucket_id, bucket_title = current_bucket(task, view_id)
     done = task.get("done")
-    if bucket_id == statuses["done"]:
+    if bucket_id in sources:
+        if done is not False:
+            raise SafeStop("source ticket has a contradictory done flag")
+        return sources[bucket_id].lower()
+    if bucket_title == "Done":
         if done is not True:
             raise SafeStop("Done ticket has a contradictory done flag")
         return "done"
-    if bucket_id == statuses["scrapped"]:
+    if bucket_title == "Scrapped":
         if done is not True:
             raise SafeStop("Scrapped ticket has a contradictory done flag")
         return "scrapped"
     if done is not False:
         raise SafeStop("ticket is completed outside the configured Done or Scrapped bucket")
-    if bucket_id in sources:
-        return sources[bucket_id].lower()
-    if bucket_id == statuses["in_progress"]:
+    if bucket_title == "In Progress":
         return "in-progress"
-    if bucket_id == statuses["in_review"]:
+    if bucket_title == "In Review":
         return "in-review"
     raise SafeStop("ticket is in an unsupported bucket")
 
@@ -372,11 +372,10 @@ def verify_claim(
     project_id: int,
     view_id: int,
     index: int,
-    statuses: dict[str, int],
     branch: str,
 ) -> None:
     validate_identity(claim, project_id, index)
-    if claim.get("done") is not False or current_bucket(claim, view_id) != statuses["in_progress"]:
+    if claim.get("done") is not False or current_bucket(claim, view_id)[1] != "In Progress":
         raise SafeStop("claim did not move the ticket to In Progress")
     if branch_labels(claim) != [f"veans:branch:{branch}"]:
         raise SafeStop("claim did not return the single canonical branch label")
@@ -553,7 +552,7 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
     git = executable("git")
     root_text = output([git, "rev-parse", "--show-toplevel"], Path.cwd(), "git repository lookup")
     root = Path(root_text)
-    project_id, view_id, statuses = parse_config(root)
+    project_id, view_id, todo_id = parse_config(root)
     veans = executable("veans")
     agtermctl = executable("agtermctl", os.environ.get("AGTERMCTL", ""))
     codex = executable("codex")
@@ -563,7 +562,7 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
         not os.environ.get(key) for key in required_environment
     ):
         raise SafeStop("run inside an agterm session with its session, window, and socket identifiers")
-    sources = find_source_buckets(veans, root, project_id, view_id, statuses["todo"])
+    sources = find_source_buckets(veans, root, project_id, view_id, todo_id)
     if raw_id is None:
         raw_id = pick_ticket(veans, agtermctl, root, project_id, view_id, sources)
     ticket_arg, requested_index = normalize_task_id(raw_id)
@@ -586,7 +585,7 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
         context["stage"] = "locked"
         task = json_output([veans, "show", display_id], root, "ticket lookup")
         validate_identity(task, project_id, requested_index)
-        status = task_state(task, view_id, sources, statuses)
+        status = task_state(task, view_id, sources)
         context["status"] = status
         if status == "in-review":
             raise SafeStop("ticket is already In Review; inspect its canonical branch and worktree")
@@ -617,7 +616,7 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
                     raise SafeStop(f"git worktree add failed (exit {created.returncode})")
                 context["stage"] = "worktree-created"
             claim = json_output([veans, "claim", display_id], worker_path, "ticket claim")
-            verify_claim(claim, project_id, view_id, requested_index, statuses, branch)
+            verify_claim(claim, project_id, view_id, requested_index, branch)
             context.update(stage="claimed", status="in-progress")
         elif status == "in-progress":
             if branch_labels(task) != [f"veans:branch:{branch}"]:
