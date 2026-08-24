@@ -22,9 +22,11 @@ tmp=$(mktemp "$config_dir/.keymap.conf.session-position.XXXXXX")
 trap 'rm -f "$tmp"' EXIT HUP INT TERM
 
 if [ -f "$keymap" ]; then
-	awk -v start="$marker" -v end="$end_marker" '
+	has_end=0
+	grep -Fqx "$end_marker" "$keymap" && has_end=1
+	awk -v start="$marker" -v end="$end_marker" -v has_end="$has_end" '
 		$0 == start { block = 1; next }
-		block && $0 == end { block = 0; next }
+		block && has_end { if ($0 == end) block = 0; next }
 		block && index($0, "command \"Session ") == 1 { next }
 		block { block = 0 }
 		{ print }
@@ -33,7 +35,7 @@ if [ -f "$keymap" ]; then
 fi
 
 {
-	printf '\n%s\n' "$marker"
+	printf '%s\n' "$marker"
 	position=1
 	while [ "$position" -le 9 ]; do
 		printf 'command "Session %s" cmd+%s "$HOME/bin/agt-session-position" %s\n' \

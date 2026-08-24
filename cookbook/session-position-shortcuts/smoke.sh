@@ -19,7 +19,10 @@ cat >"$fake" <<'EOF'
 case ${1:-} in
 	tree) printf '%s\n' "$FAKE_TREE" ;;
 	session) printf '%s\n' "$*" >>"$FAKE_LOG" ;;
-	keymap) printf '{"result":{"keymap":{"path":"%s"}}}\n' "$FAKE_KEYMAP" ;;
+	keymap)
+		printf '%s|%s\n' "$*" "${AGTERM_STATE_DIR:-}" >>"$FAKE_LOG"
+		printf '{"result":{"keymap":{"path":"%s"}}}\n' "$FAKE_KEYMAP"
+		;;
 	*) exit 64 ;;
 esac
 EOF
@@ -61,8 +64,18 @@ test_home="$tmp/home"
 keymap="$tmp/custom config/keymap.conf"
 mkdir -p "$(dirname "$keymap")"
 printf 'map cmd+x = copy\n\n# session-position-shortcuts\ncommand "Session 1" cmd+1 "$HOME/bin/agt-session-position" 1\nmap cmd+y = paste\n' >"$keymap"
-HOME=$test_home AGTERMCTL=$fake FAKE_KEYMAP=$keymap "$installer"
-HOME=$test_home AGTERMCTL=$fake FAKE_KEYMAP=$keymap "$installer"
+HOME=$test_home AGTERMCTL=$fake FAKE_KEYMAP=$keymap FAKE_LOG=$log \
+	AGT_SOCKET=/tmp/config.sock AGTERM_STATE_DIR="$tmp/state" "$installer"
+grep -qx "keymap list --json --socket /tmp/config.sock|$tmp/state" "$log" || \
+	fail "installer did not forward socket or state directory"
+awk '/^# session-position-shortcuts$/ { print; print "broken managed line"; next } { print }' \
+	"$keymap" >"$keymap.broken"
+mv "$keymap.broken" "$keymap"
+HOME=$test_home AGTERMCTL=$fake FAKE_KEYMAP=$keymap FAKE_LOG=$log "$installer"
+grep -q '^broken managed line$' "$keymap" && fail "installer did not repair a malformed managed block"
+cp "$keymap" "$tmp/keymap.after-repair"
+HOME=$test_home AGTERMCTL=$fake FAKE_KEYMAP=$keymap FAKE_LOG=$log "$installer"
+cmp -s "$tmp/keymap.after-repair" "$keymap" || fail "installer rerun changed the keymap"
 installed="$test_home/bin/agt-session-position"
 test -x "$installed" || fail "runtime script was not installed"
 test ! -e "$test_home/.config/agterm/keymap.conf" || fail "installer ignored the active keymap path"
