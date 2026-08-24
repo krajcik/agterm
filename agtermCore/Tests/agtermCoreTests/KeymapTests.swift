@@ -35,31 +35,6 @@ struct KeymapTests {
         #expect(keymap.equivalent(for: .newSession) == Chord(mods: [.command], key: "n"))
     }
 
-    @Test func existingCommandNumberMapsKeepTheirChord() {
-        for (offset, positionalAction) in BuiltinAction.sessionPositions.enumerated() {
-            let position = offset + 1
-            let chord = Chord(mods: [.command], key: String(position))
-            let (keymap, diagnostics) = parseKeymap("map cmd+\(position) first_session")
-            #expect(diagnostics.isEmpty)
-            #expect(keymap.equivalent(for: .firstSession) == chord)
-            #expect(keymap.equivalent(for: positionalAction) == nil)
-        }
-    }
-
-    @Test func sessionPositionActionsUseNormalOverrideUnbindAndCollisionRules() {
-        let override = parseKeymap("map cmd+shift+1 go_to_session_1")
-        #expect(override.diagnostics.isEmpty)
-        #expect(override.keymap.equivalent(for: .goToSession1) == Chord(mods: [.command, .shift], key: "1"))
-
-        let unbound = parseKeymap("map ctrl+a>1 go_to_session_1")
-        #expect(unbound.diagnostics.isEmpty)
-        #expect(unbound.keymap.equivalent(for: .goToSession1) == nil)
-
-        let collision = parseKeymap("map cmd+shift+1 go_to_session_1\nmap cmd+shift+1 go_to_session_2")
-        #expect(collision.diagnostics.count == 2)
-        #expect(collision.diagnostics.allSatisfy { $0.message.contains("conflicts with built-in") })
-    }
-
     @Test func keylessActionWithOverrideReturnsOverride() {
         #expect(BuiltinAction.firstSession.defaultChord == nil)
         let override = Chord(mods: [.command], key: "1")

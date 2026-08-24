@@ -22,15 +22,6 @@ struct PaletteCatalogTests {
             "Next Workspace",
             "First Session",
             "Last Session",
-            "Session 1",
-            "Session 2",
-            "Session 3",
-            "Session 4",
-            "Session 5",
-            "Session 6",
-            "Session 7",
-            "Session 8",
-            "Session 9",
             "Show Attention",
             "Toggle Vertical Split",
             "Toggle Horizontal Split",
@@ -67,15 +58,7 @@ struct PaletteCatalogTests {
     }
 
     @Test func catalogHasTheExpectedStaticCommandCount() {
-        #expect(PaletteCommand.allCases.count == 59)
-    }
-
-    @Test func sessionPositionCommandsDisablePastTheNavigableCount() {
-        #expect(PaletteCommand.sessionPositions.map(\.title) == (1...9).map { "Session \($0)" })
-        let context = PaletteContext(hasActiveSession: true, navigableSessionCount: 3)
-        for (offset, command) in PaletteCommand.sessionPositions.enumerated() {
-            #expect(command.isEnabled(in: context) == (offset < 3))
-        }
+        #expect(PaletteCommand.allCases.count == 50)
     }
 
     @Test func idsRoundTripThroughRawValue() {
@@ -170,7 +153,7 @@ struct PaletteCatalogTests {
     /// Everything present, nothing covering: every command's menu item is live here.
     private static let live = PaletteContext(canRemoveWorkspace: true, hasFlaggedSessions: true,
                                              sidebarShowsWorkspaceTree: true, hasMarkedWorkspaces: true,
-                                             canStepWorkspaces: true, navigableSessionCount: 9,
+                                             canStepWorkspaces: true,
                                              activeSessionHasSplit: true, hasPendingClose: true,
                                              hasRecentClosed: true, hasActiveSession: true,
                                              hasCurrentWorkspace: true)
@@ -197,7 +180,7 @@ struct PaletteCatalogTests {
     @Test func sessionPresenceGatesTheSameCommandsTheMenuDoes() {
         let context = PaletteContext(canRemoveWorkspace: true, hasFlaggedSessions: true,
                                      sidebarShowsWorkspaceTree: true, hasMarkedWorkspaces: true,
-                                     canStepWorkspaces: true, navigableSessionCount: 9,
+                                     canStepWorkspaces: true,
                                      activeSessionHasSplit: true, hasPendingClose: true,
                                      hasRecentClosed: true, hasActiveSession: false,
                                      hasCurrentWorkspace: true)
@@ -209,7 +192,7 @@ struct PaletteCatalogTests {
     @Test func workspacePresenceGatesTheWorkspaceEntries() {
         let context = PaletteContext(canRemoveWorkspace: true, hasFlaggedSessions: true,
                                      sidebarShowsWorkspaceTree: true, hasMarkedWorkspaces: true,
-                                     canStepWorkspaces: true, navigableSessionCount: 9,
+                                     canStepWorkspaces: true,
                                      activeSessionHasSplit: true, hasPendingClose: true,
                                      hasRecentClosed: true, hasActiveSession: true,
                                      hasCurrentWorkspace: false)
@@ -223,7 +206,7 @@ struct PaletteCatalogTests {
     @Test func terminalZoomLeavesOnlyTheItemsCarryingNoModalTerm() {
         let context = PaletteContext(canRemoveWorkspace: true, hasFlaggedSessions: true,
                                      sidebarShowsWorkspaceTree: true, hasMarkedWorkspaces: true,
-                                     canStepWorkspaces: true, navigableSessionCount: 9,
+                                     canStepWorkspaces: true,
                                      activeSessionHasSplit: true, hasPendingClose: true,
                                      hasRecentClosed: true, hasActiveSession: true,
                                      hasCurrentWorkspace: true, terminalZoomActive: true)
@@ -235,7 +218,7 @@ struct PaletteCatalogTests {
     @Test func aPendingPickerLeavesTheSameSet() {
         let context = PaletteContext(canRemoveWorkspace: true, hasFlaggedSessions: true,
                                      sidebarShowsWorkspaceTree: true, hasMarkedWorkspaces: true,
-                                     canStepWorkspaces: true, navigableSessionCount: 9,
+                                     canStepWorkspaces: true,
                                      activeSessionHasSplit: true, hasPendingClose: true,
                                      hasRecentClosed: true, hasActiveSession: true,
                                      hasCurrentWorkspace: true, pickerActive: true)
@@ -248,7 +231,7 @@ struct PaletteCatalogTests {
     @Test func theOpenDashboardSparesItsOwnToggle() {
         let context = PaletteContext(canRemoveWorkspace: true, hasFlaggedSessions: true,
                                      sidebarShowsWorkspaceTree: true, hasMarkedWorkspaces: true,
-                                     canStepWorkspaces: true, navigableSessionCount: 9,
+                                     canStepWorkspaces: true,
                                      activeSessionHasSplit: true, hasPendingClose: true,
                                      hasRecentClosed: true, hasActiveSession: true,
                                      hasCurrentWorkspace: true, dashboardOpen: true)

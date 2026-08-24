@@ -33,7 +33,7 @@ struct BuiltinActionTests {
         #expect(BuiltinAction.previousWorkspace.rawValue == "previous_workspace")
         #expect(BuiltinAction.nextWorkspace.rawValue == "next_workspace")
         #expect(BuiltinAction.toggleWorkspaceCollapse.rawValue == "toggle_workspace_collapse")
-        #expect(BuiltinAction.allCases.count == 55)
+        #expect(BuiltinAction.allCases.count == 46)
     }
 
     @Test func rejectsUnknownName() {
@@ -55,19 +55,6 @@ struct BuiltinActionTests {
             #expect(chord?.displayString == want.syntax, "default chord mismatch for \(action.rawValue)")
             #expect(chord.map { parseKeybind(want.syntax) == [$0] } == true)
             #expect(chord?.glyphString == want.glyph)
-        }
-    }
-
-    @Test func sessionPositionActionsUseStableTokensAndCommandNumberDefaults() {
-        let actions: [BuiltinAction] = [
-            .goToSession1, .goToSession2, .goToSession3, .goToSession4, .goToSession5,
-            .goToSession6, .goToSession7, .goToSession8, .goToSession9,
-        ]
-        for (offset, action) in actions.enumerated() {
-            let position = offset + 1
-            #expect(action.rawValue == "go_to_session_\(position)")
-            #expect(action.sessionPosition == position)
-            #expect(action.defaultChord == Chord(mods: [.command], key: String(position)))
         }
     }
 
@@ -130,15 +117,6 @@ struct BuiltinActionTests {
             .nextAttentionSession: Chord(mods: [.control, .option], key: "down"),
             .firstSession: nil,
             .lastSession: nil,
-            .goToSession1: Chord(mods: [.command], key: "1"),
-            .goToSession2: Chord(mods: [.command], key: "2"),
-            .goToSession3: Chord(mods: [.command], key: "3"),
-            .goToSession4: Chord(mods: [.command], key: "4"),
-            .goToSession5: Chord(mods: [.command], key: "5"),
-            .goToSession6: Chord(mods: [.command], key: "6"),
-            .goToSession7: Chord(mods: [.command], key: "7"),
-            .goToSession8: Chord(mods: [.command], key: "8"),
-            .goToSession9: Chord(mods: [.command], key: "9"),
             .quickTerminal: Chord(mods: [.control], key: "`"),
             .sessionPalette: Chord(mods: [.control], key: "p"),
             .commandPalette: Chord(mods: [.control, .shift], key: "p"),

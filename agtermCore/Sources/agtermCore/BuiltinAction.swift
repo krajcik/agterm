@@ -21,9 +21,6 @@ public enum BuiltinAction: String, CaseIterable, Sendable {
     case previousSession = "previous_session", nextSession = "next_session"
     case previousAttentionSession = "previous_attention_session", nextAttentionSession = "next_attention_session"
     case firstSession = "first_session", lastSession = "last_session"
-    case goToSession1 = "go_to_session_1", goToSession2 = "go_to_session_2", goToSession3 = "go_to_session_3"
-    case goToSession4 = "go_to_session_4", goToSession5 = "go_to_session_5", goToSession6 = "go_to_session_6"
-    case goToSession7 = "go_to_session_7", goToSession8 = "go_to_session_8", goToSession9 = "go_to_session_9"
     case quickTerminal = "quick_terminal", sessionPalette = "session_palette", commandPalette = "command_palette"
     case customCommandPalette = "custom_command_palette", showAttention = "show_attention"
     case dashboard = "dashboard"
@@ -64,39 +61,10 @@ public enum BuiltinAction: String, CaseIterable, Sendable {
         case .nextSession: return Chord(mods: [.command, .option], key: "down")
         case .previousAttentionSession: return Chord(mods: [.control, .option], key: "up")
         case .nextAttentionSession: return Chord(mods: [.control, .option], key: "down")
-        case .goToSession1: return Chord(mods: [.command], key: "1")
-        case .goToSession2: return Chord(mods: [.command], key: "2")
-        case .goToSession3: return Chord(mods: [.command], key: "3")
-        case .goToSession4: return Chord(mods: [.command], key: "4")
-        case .goToSession5: return Chord(mods: [.command], key: "5")
-        case .goToSession6: return Chord(mods: [.command], key: "6")
-        case .goToSession7: return Chord(mods: [.command], key: "7")
-        case .goToSession8: return Chord(mods: [.command], key: "8")
-        case .goToSession9: return Chord(mods: [.command], key: "9")
         case .renameWindow, .deleteWindow, .renameWorkspace, .deleteWorkspace, .renameSession, .duplicateSession,
              .clearStatus, .firstSession, .lastSession, .selectTheme, .toggleFlaggedView, .focusWorkspace,
              .toggleWorkspaceFilter, .previousWorkspace, .nextWorkspace, .toggleWorkspaceCollapse:
             return nil
         }
     }
-
-    public var sessionPosition: Int? {
-        switch self {
-        case .goToSession1: return 1
-        case .goToSession2: return 2
-        case .goToSession3: return 3
-        case .goToSession4: return 4
-        case .goToSession5: return 5
-        case .goToSession6: return 6
-        case .goToSession7: return 7
-        case .goToSession8: return 8
-        case .goToSession9: return 9
-        default: return nil
-        }
-    }
-
-    public static let sessionPositions: [BuiltinAction] = [
-        .goToSession1, .goToSession2, .goToSession3, .goToSession4, .goToSession5,
-        .goToSession6, .goToSession7, .goToSession8, .goToSession9,
-    ]
 }

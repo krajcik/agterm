@@ -189,9 +189,8 @@ side, and reads `lastAppliedIsDark` when bare. Refuse it outside XCUITest; provi
   `--grow-left|right|primary|split|top|bottom` delta, defaulting an unset ratio to 0.5. Require a split,
   clamp through store limits, persist, then post the object-scoped live-divider notification. Hidden split
   stores for next show. Return clamped ratio as `%.3f`; read `splitRatio`.
-- `session.go --to next|prev|first|last|next-attention|prev-attention|N` operates on current selection in
-  the placement store, wraps within filtered scope, and returns selected ID. Positive one-based `N` uses
-  the same scope and rejects an unavailable position without changing selection. It has no target.
+- `session.go --to next|prev|first|last|next-attention|prev-attention` operates on current selection in
+  the placement store, wraps within filtered scope, and returns selected ID. It has no target.
 - `notify` requires body, defaults title and session, skips OSC focus suppression, increments unseen, and
   uses click identity. When banners are disabled, return `ControlNotify.bannersOffNote` (#286); delivered
   requests omit text. Read through `unseen`.

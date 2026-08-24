@@ -120,16 +120,4 @@ final class AppActionsPaletteTests: XCTestCase {
         XCTAssertTrue(viaPalette.isDisjoint(with: paletteLess), "an action must have exactly one dispatch path")
         XCTAssertEqual(viaPalette.union(paletteLess), Set(BuiltinAction.allCases))
     }
-
-    func testSessionPositionActionSelectsOnlyAnAvailablePosition() throws {
-        let store = try XCTUnwrap(library.activeStore)
-        let workspace = try XCTUnwrap(store.currentWorkspaceID)
-        let sessions = (1...3).compactMap { store.addSession(toWorkspace: workspace, cwd: "/\($0)") }
-        store.selectSession(sessions[0].id)
-
-        actions.perform(.goToSession3, in: nil)
-        XCTAssertEqual(store.selectedSessionID, sessions[2].id)
-        actions.perform(.goToSession4, in: nil)
-        XCTAssertEqual(store.selectedSessionID, sessions[2].id, "an unavailable position is a quiet no-op")
-    }
 }

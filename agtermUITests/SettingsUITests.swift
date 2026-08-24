@@ -282,25 +282,6 @@ final class SettingsUITests: XCTestCase {
                       "re-showing the last hidden element should remove hiddenInterfaceElements from settings.json")
     }
 
-    func testSessionNumbersTogglePersistsAndAppliesToOpenSidebar() throws {
-        let row = app.staticTexts["session-row"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 12), "the initial session row should exist")
-        let originalX = row.frame.minX
-        let toggle = settingsControl(tab: "Interface", control: "settings-session-numbers")
-
-        toggle.click()
-        XCTAssertTrue(poll { self.settingsObject()?["showSessionNumbers"] as? Bool == true },
-                      "enabling numbers should persist showSessionNumbers=true")
-        XCTAssertTrue(poll { row.frame.minX > originalX + 4 },
-                      "the separate number column should move the open row's name to the right")
-
-        toggle.click()
-        XCTAssertTrue(poll { self.settingsObject()?["showSessionNumbers"] == nil },
-                      "disabling numbers should remove the default-off setting")
-        XCTAssertTrue(poll { abs(row.frame.minX - originalX) < 2 },
-                      "disabling numbers should restore the original row layout")
-    }
-
     func testCommandWClosesTheSettingsWindowNotTheSession() throws {
         // #401: close_session owns ⌘W app-wide, so ⌘W over Settings reached the deck behind it.
         app.typeKey("n", modifierFlags: .command)

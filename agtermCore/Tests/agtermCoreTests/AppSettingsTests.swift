@@ -375,14 +375,6 @@ struct AppSettingsTests {
         #expect(original.ghosttyConfigLines() == ["mouse-scroll-multiplier = 3", "right-click-action = paste"])
     }
 
-    @Test func sessionNumbersDefaultOffAndRoundTripOutsideGhosttyConfig() throws {
-        #expect(AppSettings().showSessionNumbers == nil)
-        let original = AppSettings(showSessionNumbers: true)
-        let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(original))
-        #expect(decoded.showSessionNumbers == true)
-        #expect(original.ghosttyConfigLines() == ["mouse-scroll-multiplier = 3", "right-click-action = paste"])
-    }
-
     @Test func fontSizesDefaultNilAndOmitFromJSON() throws {
         #expect(AppSettings().sidebarFontSize == nil)
         #expect(AppSettings().interfaceFontSize == nil)

@@ -990,15 +990,14 @@
 
             <div style="background: #22272b; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 11px; padding: 18px 20px; margin-bottom: 12px">
               <div style="font-family: &quot;JetBrains Mono&quot;, monospace; font-size: 13.5px; color: #6d82f3; line-height: 1.6; word-break: break-word">
-                agtermctl session go --to next|prev|first|last|next-attention|prev-attention|N [--window W]
+                agtermctl session go --to next|prev|first|last|next-attention|prev-attention [--window W]
               </div>
               <div style="font-family: &quot;JetBrains Mono&quot;, monospace; font-size: 11.5px; color: #6b727a; margin-top: 6px">session.go</div>
               <p style="font-size: 15px; line-height: 1.65; color: #cbc6bc; margin: 10px 0 0">
                 Move the selection relative to the current one — there is no
                 <span style="font-family: &quot;JetBrains Mono&quot;, monospace">--target</span>. It operates over the visible,
                 filtered set: the flagged sessions in flagged mode, the marked workspaces' sessions while the focus filter is
-                applied, else all. A positive one-based <span style="font-family: &quot;JetBrains Mono&quot;, monospace">N</span>
-                selects that position in the same set; an unavailable position fails without changing the selection.
+                applied, else all.
                 <span style="font-family: &quot;JetBrains Mono&quot;, monospace">next</span>/<span style="font-family: &quot;JetBrains Mono&quot;, monospace">prev</span>
                 wrap at the ends; <span style="font-family: &quot;JetBrains Mono&quot;, monospace">next-attention</span> /
                 <span style="font-family: &quot;JetBrains Mono&quot;, monospace">prev-attention</span> step only through sessions

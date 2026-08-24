@@ -460,11 +460,6 @@ struct CommandsTests {
         #expect(try request(["session", "go", "--to", "prev"]) == expected)
     }
 
-    @Test func sessionGoToPosition() throws {
-        let expected = ControlRequest(cmd: .sessionGo, args: ControlArgs(to: "3"))
-        #expect(try request(["session", "go", "--to", "3"]) == expected)
-    }
-
     @Test func sessionGoWithWindow() throws {
         let expected = ControlRequest(cmd: .sessionGo, args: ControlArgs(window: "w1", to: "last"))
         #expect(try request(["session", "go", "--to", "last", "--window", "w1"]) == expected)

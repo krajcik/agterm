@@ -191,12 +191,6 @@ extension AppStore {
         sidebarMode == .flagged ? flaggedSessions : visibleWorkspaces.flatMap(\.sessions)
     }
 
-    public func navigableSession(at position: Int) -> Session? {
-        guard position > 0 else { return nil }
-        let sessions = navigableSessions
-        return sessions.indices.contains(position - 1) ? sessions[position - 1] : nil
-    }
-
     /// Moves the selection back inside the visible set whenever the active session is outside it — a narrowing
     /// that hid it, or a widening that filled an empty set; counterpart of `disableFocusIfSelectionOutsideSet`.
     /// Targets the most recent visible session, else the first (MRU rather than positional keeps a

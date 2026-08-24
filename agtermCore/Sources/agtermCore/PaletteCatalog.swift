@@ -21,7 +21,6 @@ public struct PaletteContext: Sendable, Equatable {
     /// `navigateWorkspace` no-ops below that, so without this term the menu item and the mapped key stay
     /// live while provably doing nothing.
     public let canStepWorkspaces: Bool
-    public let navigableSessionCount: Int
     public let activeSessionHasSplit: Bool
     public let activeSplitAxis: SplitAxis?
     public let hasPendingClose: Bool
@@ -48,7 +47,6 @@ public struct PaletteContext: Sendable, Equatable {
                 activeWorkspaceMarked: Bool = false,
                 activeWorkspaceCollapsed: Bool = false,
                 canStepWorkspaces: Bool = false,
-                navigableSessionCount: Int = 0,
                 activeSessionHasSplit: Bool = false,
                 activeSplitAxis: SplitAxis? = nil,
                 hasPendingClose: Bool = false,
@@ -67,7 +65,6 @@ public struct PaletteContext: Sendable, Equatable {
         self.activeWorkspaceMarked = activeWorkspaceMarked
         self.activeWorkspaceCollapsed = activeWorkspaceCollapsed
         self.canStepWorkspaces = canStepWorkspaces
-        self.navigableSessionCount = navigableSessionCount
         self.activeSessionHasSplit = activeSessionHasSplit
         self.activeSplitAxis = activeSplitAxis
         self.hasPendingClose = hasPendingClose
@@ -87,8 +84,6 @@ public enum PaletteCommand: String, CaseIterable, Sendable {
     case previousSession, nextSession, previousAttentionSession, nextAttentionSession
     case previousWorkspace, nextWorkspace
     case firstSession, lastSession, showAttention
-    case goToSession1, goToSession2, goToSession3, goToSession4, goToSession5
-    case goToSession6, goToSession7, goToSession8, goToSession9
     case toggleSplit, toggleHorizontalSplit, closeSplit, toggleScratch, toggleTerminalZoom
     case toggleSidebar, toggleFlag, focusWorkspace
     case find, quickTerminal, dashboard, toggleFullscreen
@@ -104,7 +99,6 @@ public enum PaletteCommand: String, CaseIterable, Sendable {
     /// diverge. Relevance, then the modal cover, then the presence terms.
     public func isEnabled(in context: PaletteContext) -> Bool {
         guard isVisible(in: context), !isCoveredByModal(context) else { return false }
-        if let position = sessionPosition { return position <= context.navigableSessionCount }
         switch self {
         case .renameSession, .duplicateSession, .clearStatus, .toggleFlag, .toggleSplit,
              .toggleHorizontalSplit, .toggleScratch,
@@ -202,15 +196,6 @@ public enum PaletteCommand: String, CaseIterable, Sendable {
         case .nextWorkspace: return "Next Workspace"
         case .firstSession: return "First Session"
         case .lastSession: return "Last Session"
-        case .goToSession1: return "Session 1"
-        case .goToSession2: return "Session 2"
-        case .goToSession3: return "Session 3"
-        case .goToSession4: return "Session 4"
-        case .goToSession5: return "Session 5"
-        case .goToSession6: return "Session 6"
-        case .goToSession7: return "Session 7"
-        case .goToSession8: return "Session 8"
-        case .goToSession9: return "Session 9"
         case .showAttention: return "Show Attention"
         case .toggleSplit: return "Toggle Vertical Split"
         case .toggleHorizontalSplit: return "Toggle Horizontal Split"
@@ -267,15 +252,6 @@ public enum PaletteCommand: String, CaseIterable, Sendable {
         case .toggleWorkspaceCollapse: return .toggleWorkspaceCollapse
         case .firstSession: return .firstSession
         case .lastSession: return .lastSession
-        case .goToSession1: return .goToSession1
-        case .goToSession2: return .goToSession2
-        case .goToSession3: return .goToSession3
-        case .goToSession4: return .goToSession4
-        case .goToSession5: return .goToSession5
-        case .goToSession6: return .goToSession6
-        case .goToSession7: return .goToSession7
-        case .goToSession8: return .goToSession8
-        case .goToSession9: return .goToSession9
         case .showAttention: return .showAttention
         case .toggleSplit: return .toggleSplit
         case .toggleHorizontalSplit: return .toggleHorizontalSplit
@@ -303,11 +279,4 @@ public enum PaletteCommand: String, CaseIterable, Sendable {
             return nil
         }
     }
-
-    public static let sessionPositions: [PaletteCommand] = [
-        .goToSession1, .goToSession2, .goToSession3, .goToSession4, .goToSession5,
-        .goToSession6, .goToSession7, .goToSession8, .goToSession9,
-    ]
-
-    public var sessionPosition: Int? { builtinAction?.sessionPosition }
 }

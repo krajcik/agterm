@@ -1,12 +1,10 @@
 import Foundation
 import Observation
 
-/// Navigation through the flattened session list. `next`/`previous` step one and wrap, `first`/`last`
-/// jump to an end, `position` uses a one-based index, and the attention variants step (wrapping) through
-/// only sessions with status `blocked` or `completed`.
-public enum SessionNavigation: Sendable, Equatable {
-    case next, previous, first, last, nextAttention, previousAttention, position(Int)
-}
+/// A relative step through the flattened session list for keyboard navigation. `next`/`previous` step one
+/// and wrap, `first`/`last` jump to a tree end, `nextAttention`/`previousAttention` step (wrapping) through
+/// only the sessions needing attention — status `blocked` or `completed`.
+public enum SessionNavigation: Sendable { case next, previous, first, last, nextAttention, previousAttention }
 
 extension SessionNavigation {
     /// Maps a control-channel direction string to a case, nil for an unknown one. Both `prev` (the CLI's
@@ -19,10 +17,7 @@ extension SessionNavigation {
         case "last": self = .last
         case "next-attention": self = .nextAttention
         case "prev-attention", "previous-attention": self = .previousAttention
-        default:
-            guard wire.allSatisfy({ $0.isASCII && $0.isNumber }),
-                  let position = Int(wire), position > 0 else { return nil }
-            self = .position(position)
+        default: return nil
         }
     }
 }
@@ -652,9 +647,6 @@ public final class AppStore {
         switch direction {
         case .first: target = first
         case .last: target = last
-        case .position(let position):
-            guard let session = navigableSession(at: position) else { return nil }
-            target = session.id
         case .next, .previous:
             if let current = selectedSessionID, let i = ids.firstIndex(of: current) {
                 let step = direction == .next ? 1 : -1
