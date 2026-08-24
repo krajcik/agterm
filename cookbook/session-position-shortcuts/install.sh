@@ -3,17 +3,33 @@ set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 bin_dir=$HOME/bin
-config_dir=$HOME/.config/agterm
-keymap=$config_dir/keymap.conf
+agtermctl=${AGTERMCTL:-agtermctl}
 marker='# session-position-shortcuts'
+end_marker='# /session-position-shortcuts'
+
+if [ -n "${AGT_SOCKET:-}" ]; then
+	keymap_json=$("$agtermctl" keymap list --json --socket "$AGT_SOCKET")
+else
+	keymap_json=$("$agtermctl" keymap list --json)
+fi
+keymap=$(printf '%s\n' "$keymap_json" | jq -er '.result.keymap.path | select(type == "string" and length > 0)')
+config_dir=$(dirname -- "$keymap")
 
 mkdir -p "$bin_dir" "$config_dir"
 install -m 755 "$here/select-session-by-number.sh" "$bin_dir/agt-session-position"
-touch "$keymap"
 
-if grep -Fqx "$marker" "$keymap"; then
-	printf 'updated %s; keymap block already present\n' "$bin_dir/agt-session-position"
-	exit 0
+tmp=$(mktemp "$config_dir/.keymap.conf.session-position.XXXXXX")
+trap 'rm -f "$tmp"' EXIT HUP INT TERM
+
+if [ -f "$keymap" ]; then
+	awk -v start="$marker" -v end="$end_marker" '
+		$0 == start { block = 1; next }
+		block && $0 == end { block = 0; next }
+		block && index($0, "command \"Session ") == 1 { next }
+		block { block = 0 }
+		{ print }
+	' "$keymap" >"$tmp"
+	chmod "$(stat -f '%Lp' "$keymap")" "$tmp"
 fi
 
 {
@@ -24,6 +40,10 @@ fi
 			"$position" "$position" "$position"
 		position=$((position + 1))
 	done
-} >>"$keymap"
+	printf '%s\n' "$end_marker"
+} >>"$tmp"
 
-printf 'installed %s and added Cmd+1...9 to %s\n' "$bin_dir/agt-session-position" "$keymap"
+mv "$tmp" "$keymap"
+trap - EXIT HUP INT TERM
+
+printf 'installed %s and updated Cmd+1...9 in %s\n' "$bin_dir/agt-session-position" "$keymap"

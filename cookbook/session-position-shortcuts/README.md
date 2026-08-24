@@ -14,23 +14,25 @@ The commands also appear in agterm's Custom Commands palette. An unavailable pos
 
 ## Requirements
 
-- agterm 0.18.0 or later, which reports multi-workspace focus and sidebar mode in `tree --json`.
+- agterm 0.22.0 or later, which exposes the required tree fields and supplies custom commands with a
+  PATH containing Homebrew and agterm's bundled CLI.
 - A POSIX shell and `jq`.
 
 Set `AGTERMCTL` if the executable is not `agtermctl` on `PATH`.
 
 ## Setup
 
-Run the installer from this directory, then reload the keymap:
+With agterm running, run the installer from this directory, then reload the keymap:
 
 ```sh
 ./install.sh
 agtermctl keymap reload
 ```
 
-It copies the runtime script to `~/bin/agt-session-position` and appends one marked Cmd+1…Cmd+9 block to
-`~/.config/agterm/keymap.conf`. Re-running it updates the script without duplicating the block. Existing
-keymap entries are preserved; agterm reports its normal collision diagnostic if one already owns a chord.
+It copies the runtime script to `~/bin/agt-session-position`, asks agterm for its active `keymap.conf`,
+and atomically replaces one marked Cmd+1…Cmd+9 block there. Re-running it repairs a partial block without
+duplicating it. Existing keymap entries are preserved; agterm reports its normal collision diagnostic if
+one already owns a chord.
 
 Run the isolated smoke check after installation or local edits:
 
@@ -63,6 +65,6 @@ selection call; the script may then select the session that occupied the request
 the change, or fail because that id closed.
 
 The recipe does not add sidebar numbers, Settings controls, or a native Navigate submenu. Its commands
-live in the Custom Commands palette. The installer overwrites only `~/bin/agt-session-position` and
-appends its marked keymap block once; it never removes either. Uninstall by deleting that file and the
-block beginning with `# session-position-shortcuts`.
+live in the Custom Commands palette. The installer overwrites only `~/bin/agt-session-position` and its
+marked keymap block; it never removes either. Uninstall by deleting that file and the block between
+`# session-position-shortcuts` and `# /session-position-shortcuts`.
