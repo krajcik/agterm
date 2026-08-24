@@ -594,6 +594,9 @@ def retries_and_reconciliation() -> None:
                 assert 'name="p6-33"' in second.stderr, second.stderr
                 assert "`veans show '#33'`" in second.stderr, second.stderr
                 assert "`git worktree list --porcelain`" in second.stderr, second.stderr
+            else:
+                assert "new-session:p6-33:codex" in second.stderr, second.stderr
+                assert "second-session:duplicate:codex" in second.stderr, second.stderr
             assert sum(
                 item["args"][:2] == ["session", "new"]
                 for item in calls(case)
