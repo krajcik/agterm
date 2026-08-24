@@ -230,7 +230,7 @@ def find_source_buckets(
     return {matches[0]["id"]: "Backlog", todo_id: todo[0]["title"]}
 
 
-def source_bucket(task: Any, view_id: int, sources: dict[int, str]) -> tuple[int, str] | None:
+def source_bucket_title(task: Any, view_id: int, sources: dict[int, str]) -> str | None:
     buckets = task.get("buckets") if isinstance(task, dict) else None
     if not isinstance(buckets, list):
         return None
@@ -243,7 +243,7 @@ def source_bucket(task: Any, view_id: int, sources: dict[int, str]) -> tuple[int
     if len(matches) != 1 or matches[0].get("id") not in sources:
         return None
     bucket_id = matches[0]["id"]
-    return bucket_id, sources[bucket_id]
+    return sources[bucket_id]
 
 
 def validate_identity(task: Any, project_id: int, index: int) -> None:
@@ -307,7 +307,7 @@ def pick_ticket(
         raise SafeStop("ticket list must return an array")
     rows = []
     for task in tasks:
-        bucket = source_bucket(task, view_id, sources)
+        bucket_title = source_bucket_title(task, view_id, sources)
         index = task.get("index") if isinstance(task, dict) else None
         title = task.get("title") if isinstance(task, dict) else None
         if (
@@ -317,11 +317,13 @@ def pick_ticket(
             and type(index) is int
             and index > 0
             and isinstance(title, str)
-            and bucket is not None
+            and bucket_title is not None
         ):
             identifier = task.get("identifier")
             display_id = identifier if isinstance(identifier, str) and TASK_ID.fullmatch(identifier) else f"#{index}"
-            rows.append({"id": display_id, "label": f"{display_id}  {title}", "subtitle": bucket[1]})
+            rows.append(
+                {"id": display_id, "label": f"{display_id}  {title}", "subtitle": bucket_title}
+            )
     if not rows:
         raise SafeStop("Backlog and Todo contain no open tickets")
     result = run(
@@ -532,7 +534,7 @@ def reconcile_session(
     if not isinstance(session_id, str) or not session_id:
         raise SafeStop("session creation returned an invalid session id")
     context.update(stage="session-created", session=session_id)
-    time.sleep(0.25)
+    time.sleep(2.0)
     node = find_session(json_output(tree_args, root, "session verification"), session_id)
     if (
         not node
@@ -567,7 +569,6 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
     ticket_arg, requested_index = normalize_task_id(raw_id)
     context["ticket"] = ticket_arg
     display_id = ticket_arg
-    context["ticket"] = display_id
 
     worker = f"p{project_id}-{requested_index}"
     branch = f"agt/{worker}"
