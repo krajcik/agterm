@@ -12,6 +12,8 @@ bucket, the command creates it before continuing.
 The worker identity is always `p<project>-<index>`, with branch `agt/p<project>-<index>` and sibling
 worktree `<main>-worktrees/p<project>-<index>`. The command reconstructs progress from Vikunja, Git, and
 the live agterm tree, so retries do not need a state file and do not create duplicate workers.
+In a new Session it launches interactive Codex, types a one-line Russian draft prompt, and leaves it
+unsubmitted for you to edit or send.
 
 ## Requirements
 
@@ -65,7 +67,9 @@ and exits 2.
 
 For a new Backlog or Todo ticket, the caller must be on a clean named branch. The command creates the
 canonical worktree from the caller's local HEAD, runs `veans claim` inside it, then creates a Session
-with Codex bound through `session new --command`.
+with Codex bound through `session new --command`. After confirming Codex is in the foreground, it types
+the Russian draft into that exact Session without Enter. Existing Sessions are selected without typing
+the prompt again.
 
 An untracked root `.veans.yml` is the one permitted exception to the clean-worktree check. The command
 adds `/.veans.yml` to the shared Git `info/exclude` and copies the config into the worker, so both
@@ -77,6 +81,9 @@ On every retry, the command holds a per-worker directory lock and compares the t
 - Backlog or Todo with the canonical worktree resumes at `veans claim`.
 - In Progress with the exact canonical label reuses its worktree, or restores a missing worktree from
   the existing branch.
+- `Doing` is accepted as the common display-name alias for In Progress. If `veans claim` cannot infer a
+  branch inside a linked worktree, the command adds the canonical branch label explicitly; a confirmed
+  canonical worktree lets the next retry finish that partial claim.
 - A single realized Session at the canonical worktree with Codex in the foreground is selected instead
   of creating another one.
 - In Review, Done, Scrapped, conflicting labels, stale Git registrations, occupied paths, a non-Codex
@@ -92,8 +99,8 @@ ls -ld /path/to/main-worktrees/p6-33
 agtermctl tree --json --window "$AGTERM_WINDOW_ID" --socket "$AGTERM_SOCKET"
 ```
 
-Only the ticket ID enters worker identifiers and the fixed Codex prompt. Ticket descriptions and comments
-are never read; titles are sent only to the local picker.
+Only the ticket ID enters worker identifiers and the fixed Russian Codex prompt. Ticket descriptions and
+comments are never read; titles are sent only to the local picker.
 
 ## Limits
 

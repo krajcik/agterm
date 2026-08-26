@@ -18,15 +18,16 @@ from typing import Any
 
 USAGE = "usage: agt-ticket start [ID]"
 TASK_ID = re.compile(r"(?:#?[1-9][0-9]*|[A-Za-z][A-Za-z0-9_-]*-[1-9][0-9]*)\Z")
-PROMPT = """Implement Vikunja ticket {ticket}.
-
-Read the repository instructions and `veans prime`, then load only {ticket}. Work only in this
-worktree and only on that ticket; you are its sole writer. Make the smallest correct change and run
-the relevant checks. Commit with a separate `Refs: {ticket}` line. Post one HTML evidence comment
-listing only commands actually run and their results, including failures. If there are reviewable
-changes, move only {ticket} to In Review and stop. If no change is needed, explain why in the ticket,
-leave it In Progress, and stop. Do not merge, close, reopen, rebase, clean up worktrees, or modify any
-other ticket."""
+PROMPT = (
+    "Реализуй тикет Vikunja {ticket}. Прочитай инструкции репозитория и выполни `veans prime`, "
+    "затем загрузи только {ticket}. Работай только в этом worktree и только над этим тикетом; ты "
+    "его единственный исполнитель. Сделай минимальное корректное изменение и запусти релевантные "
+    "проверки. Создай коммит с отдельной строкой `Refs: {ticket}`. Оставь один HTML-комментарий с "
+    "доказательствами: только реально выполненные команды и их результаты, включая ошибки. Если "
+    "есть изменения для ревью, перемести только {ticket} в In Review и остановись. Если изменения "
+    "не нужны, объясни причину в тикете, оставь его In Progress и остановись. Не выполняй merge, "
+    "close, reopen, rebase, очистку worktree и не изменяй другие тикеты."
+)
 
 
 class SafeStop(Exception):
@@ -341,7 +342,7 @@ def task_state(task: dict[str, Any], view_id: int, sources: dict[int, str]) -> s
         return "scrapped"
     if done is not False:
         raise SafeStop("ticket is completed outside the configured Done or Scrapped bucket")
-    if bucket_title == "In Progress":
+    if bucket_title in {"In Progress", "Doing"}:
         return "in-progress"
     if bucket_title == "In Review":
         return "in-review"
@@ -421,6 +422,23 @@ def branch_labels(task: dict[str, Any]) -> list[str]:
     ]
 
 
+def ensure_branch_label(
+    veans: str, root: Path, display_id: str, task: Any, branch: str
+) -> dict[str, Any]:
+    if not isinstance(task, dict):
+        raise SafeStop("claim must return a ticket object")
+    if branch_labels(task):
+        return task
+    updated = json_output(
+        [veans, "update", display_id, "--label-add", f"branch:{branch}"],
+        root,
+        "branch label update",
+    )
+    if not isinstance(updated, dict):
+        raise SafeStop("branch label update must return a ticket object")
+    return updated
+
+
 def verify_claim(
     claim: Any,
     project_id: int,
@@ -429,7 +447,10 @@ def verify_claim(
     branch: str,
 ) -> None:
     validate_identity(claim, project_id, index)
-    if claim.get("done") is not False or current_bucket(claim, view_id)[1] != "In Progress":
+    if claim.get("done") is not False or current_bucket(claim, view_id)[1] not in {
+        "In Progress",
+        "Doing",
+    }:
         raise SafeStop("claim did not move the ticket to In Progress")
     if branch_labels(claim) != [f"veans:branch:{branch}"]:
         raise SafeStop("claim did not return the single canonical branch label")
@@ -559,12 +580,16 @@ def reconcile_session(
         )
 
     prompt = PROMPT.format(ticket=display_id)
-    session_command = shlex.join([codex, "-C", str(worker_path), prompt])
+    codex_argv = [codex]
+    if Path(codex).suffix == ".js":
+        codex_argv.insert(0, executable("node"))
+    session_command = shlex.join([*codex_argv, "-C", str(worker_path)])
     session_result = json_output(
         [
             agtermctl,
             "session",
             "new",
+            "--json",
             "--cwd",
             str(worker_path),
             "--name",
@@ -598,6 +623,22 @@ def reconcile_session(
         or not is_codex(node.get("foreground"), codex)
     ):
         raise SafeStop("created session is not realized with Codex in the foreground")
+    output(
+        [
+            agtermctl,
+            "session",
+            "type",
+            prompt,
+            "--target",
+            session_id,
+            "--window",
+            window,
+            "--socket",
+            socket,
+        ],
+        root,
+        "prompt typing",
+    )
     context["stage"] = "confirmed"
     return "started", session_id
 
@@ -678,13 +719,17 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
             if local_tracker_config:
                 copy_local_tracker_config(root, worker_path)
             claim = json_output([veans, "claim", display_id], worker_path, "ticket claim")
+            claim = ensure_branch_label(veans, worker_path, display_id, claim, branch)
             verify_claim(claim, project_id, view_id, requested_index, branch)
             context.update(stage="claimed", status="in-progress")
         elif status == "in-progress":
-            if branch_labels(task) != [f"veans:branch:{branch}"]:
-                raise SafeStop("In Progress ticket lacks the single canonical branch label")
             if not branch_exists:
                 raise SafeStop("canonical branch from the ticket label does not exist")
+            if not branch_labels(task) and registration:
+                task = ensure_branch_label(veans, worker_path, display_id, task, branch)
+                verify_claim(task, project_id, view_id, requested_index, branch)
+            if branch_labels(task) != [f"veans:branch:{branch}"]:
+                raise SafeStop("In Progress ticket lacks the single canonical branch label")
             if not registration:
                 worker_path.parent.mkdir(parents=True, exist_ok=True)
                 restored = run([git, "worktree", "add", str(worker_path), branch], root)

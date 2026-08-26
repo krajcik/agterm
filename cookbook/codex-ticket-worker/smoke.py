@@ -157,11 +157,30 @@ if name == "veans":
             "index": 33,
             "identifier": args[1],
             "done": False,
-            "buckets": [{"id": 25, "title": "In Progress", "project_view_id": 24}],
-            "labels": [{"title": "veans:branch:agt/p6-33"}],
+            "buckets": [{
+                "id": 25,
+                "title": "Doing" if scenario == "doing_without_branch_label" else "In Progress",
+                "project_view_id": 24,
+            }],
+            "labels": (
+                []
+                if scenario == "doing_without_branch_label"
+                else [{"title": "veans:branch:agt/p6-33"}]
+            ),
         }
         tracker_path.write_text(json.dumps(claimed))
         print(json.dumps(claimed))
+    elif args[:1] == ["update"]:
+        if (
+            scenario != "doing_without_branch_label"
+            or args[2:] != ["--label-add", "branch:agt/p6-33"]
+        ):
+            print("unexpected veans update", file=sys.stderr)
+            sys.exit(1)
+        updated = json.loads(tracker_path.read_text())
+        updated["labels"] = [{"title": "veans:branch:agt/p6-33"}]
+        tracker_path.write_text(json.dumps(updated))
+        print(json.dumps(updated))
     else:
         print("unexpected veans call", file=sys.stderr)
         sys.exit(1)
@@ -183,7 +202,7 @@ elif name == "agtermctl":
             "command": value("--command"),
         }
         Path(os.environ["SMOKE_STATE"]).write_text(json.dumps(state))
-        print(json.dumps({"result": {"id": state["id"]}}))
+        print(json.dumps({"result": {"id": state["id"]}}) if "--json" in args else state["id"])
     elif args[:2] == ["tree", "--json"]:
         state_path = Path(os.environ["SMOKE_STATE"])
         sessions = []
@@ -206,6 +225,8 @@ elif name == "agtermctl":
                 sessions.append({**sessions[0], "id": "second-session", "name": "duplicate"})
         print(json.dumps({"result": {"tree": {"workspaces": [{"sessions": sessions}]}}}))
     elif args[:2] == ["session", "select"]:
+        print(json.dumps({"result": {"id": args[args.index("--target") + 1]}}))
+    elif args[:2] == ["session", "type"]:
         print(json.dumps({"result": {"id": args[args.index("--target") + 1]}}))
     else:
         print("unexpected agtermctl call", file=sys.stderr)
@@ -274,6 +295,10 @@ def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
         git(main, "commit", "-m", "base")
         git(main, "worktree", "add", "-b", "feature", str(caller))
         write_shims(shims)
+        if scenario == "js_codex":
+            (shims / "codex").rename(shims / "codex.js")
+            (shims / "codex").symlink_to("codex.js")
+            shutil.copy2(shims / "codex.js", shims / "node")
 
         env = os.environ.copy()
         env.update({
@@ -353,6 +378,7 @@ def happy_path(task_id: str = "33", scenario: str = "happy") -> None:
             ("agtermctl", ["tree", "--json"]),
             ("agtermctl", ["session", "new"]),
             ("agtermctl", ["tree", "--json"]),
+            ("agtermctl", ["session", "type"]),
         ], operations
         assert Path(logged[2]["cwd"]) == worker, logged[2]
         session_args = logged[4]["args"]
@@ -360,8 +386,21 @@ def happy_path(task_id: str = "33", scenario: str = "happy") -> None:
         assert session_args[session_args.index("--window") + 1] == "caller-window"
         assert session_args[session_args.index("--name") + 1] == "p6-33"
         argv = shlex.split(session_args[session_args.index("--command") + 1])
-        assert argv[:3] == [str(shims / "codex"), "-C", str(worker)], argv
-        assert argv[3].startswith(f"Implement Vikunja ticket {display_id}."), argv[3]
+        if scenario == "js_codex":
+            assert argv == [
+                str(shims / "node"),
+                str(shims / "codex.js"),
+                "-C",
+                str(worker),
+            ], argv
+        else:
+            assert argv == [str(shims / "codex"), "-C", str(worker)], argv
+        typed = logged[6]["args"]
+        prompt = typed[2]
+        assert prompt.startswith(f"Реализуй тикет Vikunja {display_id}."), prompt
+        assert "\n" not in prompt and "\r" not in prompt, prompt
+        assert typed[typed.index("--target") + 1] == "new-session", typed
+        assert typed[typed.index("--window") + 1] == "caller-window", typed
         assert "must never enter argv" not in " ".join(argv)
         assert not (case["common"] / "agt-ticket-locks" / "p6-33").exists()
 
@@ -421,6 +460,27 @@ def local_tracker_config() -> None:
         assert git(case["caller"], "status", "--porcelain") == ""
         assert git(case["worker"], "status", "--porcelain") == ""
         assert "/.veans.yml" in (case["common"] / "info" / "exclude").read_text().splitlines()
+
+
+def doing_claim_without_branch_label() -> None:
+    with smoke_case("doing_without_branch_label") as case:
+        result = invoke(case["caller"], case["env"], "start", "33")
+        assert result.returncode == 0, result.stderr
+        assert any(
+            item["cmd"] == "veans"
+            and item["args"] == ["update", "#33", "--label-add", "branch:agt/p6-33"]
+            for item in calls(case)
+        )
+
+    with smoke_case("doing_without_branch_label") as case:
+        git(case["main"], "worktree", "add", "-b", "agt/p6-33", str(case["worker"]))
+        set_claimed(case, labels=[])
+        state = json.loads(case["tracker_state"].read_text())
+        state["buckets"][0]["title"] = "Doing"
+        case["tracker_state"].write_text(json.dumps(state))
+        result = invoke(case["caller"], case["env"], "start", "33")
+        assert result.returncode == 0, result.stderr
+        assert any(item["args"][:1] == ["update"] for item in calls(case))
 
 
 def assert_safe_stop(case: dict[str, Any], result: subprocess.CompletedProcess[str]) -> None:
@@ -625,6 +685,7 @@ def retries_and_reconciliation() -> None:
         assert second.returncode == 0, second.stderr
         logged = calls(case)
         assert sum(item["args"][:2] == ["session", "new"] for item in logged if item["cmd"] == "agtermctl") == 1
+        assert sum(item["args"][:2] == ["session", "type"] for item in logged if item["cmd"] == "agtermctl") == 1
         assert any(item["args"][:2] == ["session", "select"] for item in logged if item["cmd"] == "agtermctl")
 
     for scenario in ("non_codex_session", "multiple_sessions"):
@@ -675,9 +736,11 @@ def main() -> None:
     happy_path("#33", "node_wrapper")
     happy_path("PROJECT-33")
     happy_path("33", "hostile_identifier")
+    happy_path("33", "js_codex")
     picker_path()
     creates_missing_backlog()
     local_tracker_config()
+    doing_claim_without_branch_label()
     preflight_and_tracker_stops()
     git_and_lock_stops()
     partial_failures()
