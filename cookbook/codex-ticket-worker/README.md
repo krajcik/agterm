@@ -10,9 +10,10 @@ Todo tickets; Backlog comes first, and each bucket is ordered from newest to old
 shows the source bucket in its subtitle. If the configured view has no `Backlog` bucket, the command
 creates it before continuing.
 
-The worker identity is always `p<project>-<index>`, with branch `agt/p<project>-<index>` and sibling
-worktree `<main>-worktrees/p<project>-<index>`. The command reconstructs progress from Vikunja, Git, and
-the live agterm tree, so retries do not need a state file and do not create duplicate workers.
+The worker identity is always `<project>-<index>`, using a filesystem-safe form of the main worktree
+name, with branch `agt/<project>-<index>` and sibling worktree `<main>-worktrees/<project>-<index>`.
+Its Session is named `<project> #<index>`. The command reconstructs progress from Vikunja, Git, and the
+live agterm tree, so retries do not need a state file and do not create duplicate workers.
 In a new Session it launches interactive Codex, types a one-line Russian draft prompt, and leaves it
 unsubmitted for you to edit or send.
 
@@ -94,9 +95,9 @@ Safe stops print the concrete worker identity and these read-only inspection com
 
 ```sh
 veans show '#33'
-git branch --list agt/p6-33
+git branch --list agt/agterm-33
 git worktree list --porcelain
-ls -ld /path/to/main-worktrees/p6-33
+ls -ld /path/to/main-worktrees/agterm-33
 agtermctl tree --json --window "$AGTERM_WINDOW_ID" --socket "$AGTERM_SOCKET"
 ```
 

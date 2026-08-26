@@ -548,7 +548,7 @@ def reconcile_session(
     agtermctl: str,
     codex: str,
     root: Path,
-    worker: str,
+    session_name: str,
     worker_path: Path,
     display_id: str,
     context: dict[str, str],
@@ -598,7 +598,7 @@ def reconcile_session(
             "--cwd",
             str(worker_path),
             "--name",
-            worker,
+            session_name,
             "--command",
             session_command,
             "--after",
@@ -670,10 +670,13 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
     context["ticket"] = ticket_arg
     display_id = ticket_arg
 
-    worker = f"p{project_id}-{requested_index}"
-    branch = f"agt/{worker}"
     entries = worktrees(git, root)
     main_worktree = Path(entries[0]["worktree"])
+    project = re.sub(r"[^\w-]+", "-", main_worktree.name.lower()).strip("-_")
+    if not project:
+        raise SafeStop("main worktree name has no filesystem-safe characters")
+    worker = f"{project}-{requested_index}"
+    branch = f"agt/{worker}"
     worker_path = main_worktree.parent / f"{main_worktree.name}-worktrees" / worker
     common = Path(output(
         [git, "rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -747,7 +750,13 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
             raise SafeStop(f"ticket status is not startable: {status}")
 
         action, session_id = reconcile_session(
-            agtermctl, codex, root, worker, worker_path, display_id, context
+            agtermctl,
+            codex,
+            root,
+            f"{project} #{requested_index}",
+            worker_path,
+            display_id,
+            context,
         )
 
     print(
