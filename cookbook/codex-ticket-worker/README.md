@@ -6,8 +6,9 @@ Choose a Vikunja Backlog or Todo ticket and run it in an isolated Codex worktree
 
 `agt-ticket start [ID]` starts or resumes one deterministic worker. With an ID it goes straight to that
 ticket. Without an ID it opens the blocking native agterm picker with one flat list of open Backlog and
-Todo tickets; each row shows the source bucket in its subtitle. If the configured view has no `Backlog`
-bucket, the command creates it before continuing.
+Todo tickets; Backlog comes first, and each bucket is ordered from newest to oldest ticket. Each row
+shows the source bucket in its subtitle. If the configured view has no `Backlog` bucket, the command
+creates it before continuing.
 
 The worker identity is always `p<project>-<index>`, with branch `agt/p<project>-<index>` and sibling
 worktree `<main>-worktrees/p<project>-<index>`. The command reconstructs progress from Vikunja, Git, and

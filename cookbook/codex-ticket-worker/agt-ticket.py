@@ -360,7 +360,7 @@ def pick_ticket(
     tasks = json_output([veans, "list"], root, "ticket list")
     if not isinstance(tasks, list):
         raise SafeStop("ticket list must return an array")
-    rows = []
+    candidates = []
     for task in tasks:
         bucket_title = source_bucket_title(task, view_id, sources)
         index = task.get("index") if isinstance(task, dict) else None
@@ -376,11 +376,16 @@ def pick_ticket(
         ):
             identifier = task.get("identifier")
             display_id = identifier if isinstance(identifier, str) and TASK_ID.fullmatch(identifier) else f"#{index}"
-            rows.append(
-                {"id": display_id, "label": f"{display_id}  {title}", "subtitle": bucket_title}
+            candidates.append(
+                (
+                    bucket_title != "Backlog",
+                    -index,
+                    {"id": display_id, "label": f"{display_id}  {title}", "subtitle": bucket_title},
+                )
             )
-    if not rows:
+    if not candidates:
         raise SafeStop("Backlog and Todo contain no open tickets")
+    rows = [row for _, _, row in sorted(candidates, key=lambda candidate: candidate[:2])]
     result = run(
         [
             agtermctl,

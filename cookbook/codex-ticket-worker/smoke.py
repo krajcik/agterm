@@ -101,6 +101,20 @@ if name == "veans":
                     {"id": 25, "title": "In Progress", "project_view_id": 24},
                 ],
             },
+            {
+                "project_id": 6,
+                "index": 37,
+                "done": False,
+                "title": "Fresh backlog task",
+                "buckets": [{"id": 91, "title": "Backlog", "project_view_id": 24}],
+            },
+            {
+                "project_id": 6,
+                "index": 38,
+                "done": False,
+                "title": "Fresh todo task",
+                "buckets": [{"id": 24, "title": "To-Do", "project_view_id": 24}],
+            },
         ]
         print(json.dumps([] if scenario == "picker_empty" else tasks))
     elif args[:1] == ["show"]:
@@ -413,7 +427,9 @@ def picker_path() -> None:
         picker = next(item for item in logged if item["cmd"] == "agtermctl" and item["args"][:1] == ["pick"])
         rows = json.loads(picker["stdin"])
         assert rows == [
+            {"id": "#37", "label": "#37  Fresh backlog task", "subtitle": "Backlog"},
             {"id": "#33", "label": "#33  Backlog task", "subtitle": "Backlog"},
+            {"id": "#38", "label": "#38  Fresh todo task", "subtitle": "To-Do"},
             {"id": "#34", "label": "#34  Todo task", "subtitle": "To-Do"},
         ], rows
         assert ("veans", ["show", "#33"]) in [
@@ -425,7 +441,7 @@ def picker_path() -> None:
         assert result.returncode == 0, result.stderr
         picker = next(item for item in calls(case) if item["cmd"] == "agtermctl" and item["args"][:1] == ["pick"])
         rows = json.loads(picker["stdin"])
-        assert rows[0]["subtitle"] == "To-Do", rows
+        assert next(row for row in rows if row["id"] == "#33")["subtitle"] == "To-Do", rows
 
     for scenario in ("picker_empty", "picker_cancel", "picker_unknown"):
         with smoke_case(scenario) as case:
