@@ -6,7 +6,8 @@ Choose a Vikunja Backlog or Todo ticket and run it in an isolated Codex worktree
 
 `agt-ticket start [ID]` starts or resumes one deterministic worker. With an ID it goes straight to that
 ticket. Without an ID it opens the blocking native agterm picker with one flat list of open Backlog and
-Todo tickets; each row shows the source bucket in its subtitle.
+Todo tickets; each row shows the source bucket in its subtitle. If the configured view has no `Backlog`
+bucket, the command creates it before continuing.
 
 The worker identity is always `p<project>-<index>`, with branch `agt/p<project>-<index>` and sibling
 worktree `<main>-worktrees/p<project>-<index>`. The command reconstructs progress from Vikunja, Git, and
@@ -19,9 +20,10 @@ the live agterm tree, so retries do not need a state file and do not create dupl
 - Python 3.10 or later, using only the standard library.
 - Git, `veans`, and the Codex CLI on `PATH`.
 - A repository-root `.veans.yml` with positive integer `project_id`, `view_id`, and `buckets.todo`
-  values. The file must also exist in a newly created worktree so `veans claim` can run there.
-- Exactly one bucket named `Backlog` in the configured view. Its ID is discovered through `veans api`;
-  the Todo ID comes from `.veans.yml`.
+  values. A tracked file arrives through Git; an untracked local file is copied into each worker and
+  added to the repository-local exclude list.
+- Permission to list buckets and create a `Backlog` bucket when it is absent. Its ID is discovered
+  through `veans api`; duplicate `Backlog` buckets are rejected, and the Todo ID comes from `.veans.yml`.
 
 ## Setup
 
@@ -65,6 +67,10 @@ For a new Backlog or Todo ticket, the caller must be on a clean named branch. Th
 canonical worktree from the caller's local HEAD, runs `veans claim` inside it, then creates a Session
 with Codex bound through `session new --command`.
 
+An untracked root `.veans.yml` is the one permitted exception to the clean-worktree check. The command
+adds `/.veans.yml` to the shared Git `info/exclude` and copies the config into the worker, so both
+worktrees stay clean and `veans` resolves the same project from either one.
+
 On every retry, the command holds a per-worker directory lock and compares the ticket bucket and exact
 `veans:branch:` label with `git worktree list --porcelain` and the live agterm tree:
 
@@ -94,10 +100,12 @@ are never read; titles are sent only to the local picker.
 The picker is one flat native list because the public `agtermctl pick` contract has no tabs or Tab event.
 This recipe does not change or rebuild AgTerm and does not provide its own TUI.
 
-Creating a new worker changes real state: it adds a branch and worktree, claims the ticket, and opens a
-Session. Partial failures preserve completed steps for the next retry. The recipe never removes worktrees,
-deletes branches, reverses claims, closes Sessions, stashes, fetches, pulls, rebases, prunes stale metadata,
-or automatically removes a stale lock.
+The first run may create the `Backlog` bucket. Creating a new worker also adds a branch and worktree,
+claims the ticket, and opens a Session. Partial failures preserve completed steps for the next retry.
+For an untracked tracker config, it also appends `/.veans.yml` to the shared Git `info/exclude` and
+copies the file into the worker. The recipe never removes worktrees, deletes branches, reverses claims,
+closes Sessions, stashes, fetches, pulls, rebases, prunes stale metadata, or automatically removes a
+stale lock.
 
 The bucket request reads one page of up to 1000 items and refuses an incomplete response. Unknown or
 contradictory combinations are safe stops; they require manual inspection.

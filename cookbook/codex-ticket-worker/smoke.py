@@ -32,6 +32,7 @@ args = sys.argv[1:]
 scenario = os.environ.get("SMOKE_SCENARIO", "happy")
 log_path = Path(os.environ["SMOKE_LOG"])
 tracker_path = Path(os.environ["SMOKE_TRACKER_STATE"])
+bucket_path = Path(os.environ["SMOKE_BUCKET_STATE"])
 stdin = sys.stdin.read() if name == "agtermctl" and args[:1] == ["pick"] else ""
 with log_path.open("a") as stream:
     stream.write(json.dumps({"cmd": name, "args": args, "cwd": os.getcwd(), "stdin": stdin}) + "\n")
@@ -42,7 +43,7 @@ if name == "veans":
             {"id": 91, "title": "Backlog", "project_view_id": 24},
             {"id": 24, "title": "To-Do", "project_view_id": 24},
         ]
-        if scenario == "missing_backlog":
+        if scenario == "missing_backlog" and not bucket_path.exists():
             items = items[1:]
         elif scenario == "duplicate_backlog":
             items.append({"id": 92, "title": "Backlog", "project_view_id": 24})
@@ -53,6 +54,16 @@ if name == "veans":
             print(json.dumps([]))
         else:
             print(json.dumps({"items": items, "total": total}))
+    elif args[:2] == ["api", "POST"]:
+        if (
+            scenario != "missing_backlog"
+            or args[2:4] != ["/projects/6/views/24/buckets", "--data"]
+            or json.loads(args[4]) != {"title": "Backlog"}
+        ):
+            print("unexpected bucket creation", file=sys.stderr)
+            sys.exit(1)
+        bucket_path.write_text("created\n")
+        print(json.dumps({"id": 91, "title": "Backlog", "project_view_id": 24}))
     elif args[:1] == ["list"]:
         tasks = [
             {
@@ -137,6 +148,9 @@ if name == "veans":
         expected = Path(os.environ["SMOKE_WORKER"])
         if Path.cwd() != expected:
             print("claim ran outside worker", file=sys.stderr)
+            sys.exit(1)
+        if not (expected / ".veans.yml").is_file():
+            print("worker tracker config is missing", file=sys.stderr)
             sys.exit(1)
         claimed = {
             "project_id": 6,
@@ -243,6 +257,7 @@ def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
         log = root / "calls.jsonl"
         state = root / "session.json"
         tracker_state = root / "tracker.json"
+        bucket_state = root / "bucket.txt"
         worker = root / "sample-worktrees" / "p6-33"
 
         main.mkdir()
@@ -271,6 +286,7 @@ def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
             "SMOKE_LOG": str(log),
             "SMOKE_STATE": str(state),
             "SMOKE_TRACKER_STATE": str(tracker_state),
+            "SMOKE_BUCKET_STATE": str(bucket_state),
             "SMOKE_WORKER": str(worker),
             "SMOKE_CODEX": str(shims / "codex"),
             "SMOKE_SCENARIO": scenario,
@@ -284,6 +300,7 @@ def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
             "log": log,
             "state": state,
             "tracker_state": tracker_state,
+            "bucket_state": bucket_state,
             "worker": worker,
             "env": env,
             "common": common,
@@ -378,6 +395,34 @@ def picker_path() -> None:
             assert not any(item["args"][:1] == ["claim"] for item in calls(case) if item["cmd"] == "veans")
 
 
+def creates_missing_backlog() -> None:
+    with smoke_case("missing_backlog") as case:
+        result = invoke(case["caller"], case["env"], "start", "33")
+        assert result.returncode == 0, result.stderr
+        api_calls = [item["args"] for item in calls(case) if item["cmd"] == "veans" and item["args"][:1] == ["api"]]
+        assert [args[:2] for args in api_calls] == [
+            ["api", "GET"],
+            ["api", "POST"],
+            ["api", "GET"],
+        ], api_calls
+        assert api_calls[1][2:4] == ["/projects/6/views/24/buckets", "--data"], api_calls[1]
+        assert json.loads(api_calls[1][4]) == {"title": "Backlog"}, api_calls[1]
+
+
+def local_tracker_config() -> None:
+    with smoke_case() as case:
+        git(case["caller"], "rm", "--cached", ".veans.yml")
+        git(case["caller"], "commit", "-m", "keep tracker config local")
+        result = invoke(case["caller"], case["env"], "start", "33")
+        assert result.returncode == 0, result.stderr
+        assert (case["worker"] / ".veans.yml").read_text() == (
+            case["caller"] / ".veans.yml"
+        ).read_text()
+        assert git(case["caller"], "status", "--porcelain") == ""
+        assert git(case["worker"], "status", "--porcelain") == ""
+        assert "/.veans.yml" in (case["common"] / "info" / "exclude").read_text().splitlines()
+
+
 def assert_safe_stop(case: dict[str, Any], result: subprocess.CompletedProcess[str]) -> None:
     assert result.returncode == 1, (result.stdout, result.stderr)
     assert not any(
@@ -446,7 +491,6 @@ def preflight_and_tracker_stops() -> None:
     tracker_scenarios = (
         "invalid_bucket_shape",
         "incomplete_buckets",
-        "missing_backlog",
         "duplicate_backlog",
         "wrong_view",
         "wrong_project",
@@ -632,6 +676,8 @@ def main() -> None:
     happy_path("PROJECT-33")
     happy_path("33", "hostile_identifier")
     picker_path()
+    creates_missing_backlog()
+    local_tracker_config()
     preflight_and_tracker_stops()
     git_and_lock_stops()
     partial_failures()

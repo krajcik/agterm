@@ -105,6 +105,29 @@ def parse_config(root: Path) -> tuple[int, int, int]:
     )
 
 
+def ignore_local_tracker_config(common: Path) -> None:
+    exclude = common / "info" / "exclude"
+    try:
+        text = exclude.read_text() if exclude.exists() else ""
+        if "/.veans.yml" not in text.splitlines():
+            with exclude.open("a") as stream:
+                if text and not text.endswith("\n"):
+                    stream.write("\n")
+                stream.write("/.veans.yml\n")
+    except OSError:
+        raise SafeStop(f"could not exclude local tracker config: {exclude}") from None
+
+
+def copy_local_tracker_config(root: Path, worker: Path) -> None:
+    target = worker / ".veans.yml"
+    if target.exists():
+        return
+    try:
+        shutil.copy2(root / ".veans.yml", target)
+    except OSError:
+        raise SafeStop(f"could not copy tracker config into worker: {target}") from None
+
+
 def normalize_task_id(value: str) -> tuple[str, int]:
     if value.startswith("#") or value.isdigit():
         index = int(value.removeprefix("#"))
@@ -196,34 +219,51 @@ class WorkerLock:
 def find_source_buckets(
     veans: str, root: Path, project_id: int, view_id: int, todo_id: int
 ) -> dict[int, str]:
-    payload = json_output(
-        [
-            veans,
-            "api",
-            "GET",
-            f"/projects/{project_id}/views/{view_id}/buckets",
-            "--query",
-            "page=1",
-            "--query",
-            "per_page=1000",
-        ],
-        root,
-        "bucket lookup",
-    )
-    if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
-        raise SafeStop("bucket lookup must return an object with an items array")
-    items = payload["items"]
-    if type(payload.get("total")) is not int or payload["total"] != len(items):
-        raise SafeStop("bucket lookup is incomplete")
-    matches = [
-        item
-        for item in items
-        if isinstance(item, dict)
-        and item.get("title") == "Backlog"
-        and item.get("project_view_id") == view_id
-        and type(item.get("id")) is int
-        and item["id"] > 0
-    ]
+    path = f"/projects/{project_id}/views/{view_id}/buckets"
+
+    def lookup() -> list[Any]:
+        payload = json_output(
+            [
+                veans,
+                "api",
+                "GET",
+                path,
+                "--query",
+                "page=1",
+                "--query",
+                "per_page=1000",
+            ],
+            root,
+            "bucket lookup",
+        )
+        if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+            raise SafeStop("bucket lookup must return an object with an items array")
+        items = payload["items"]
+        if type(payload.get("total")) is not int or payload["total"] != len(items):
+            raise SafeStop("bucket lookup is incomplete")
+        return items
+
+    def backlogs(items: list[Any]) -> list[dict[str, Any]]:
+        return [
+            item
+            for item in items
+            if isinstance(item, dict)
+            and item.get("title") == "Backlog"
+            and item.get("project_view_id") == view_id
+            and type(item.get("id")) is int
+            and item["id"] > 0
+        ]
+
+    items = lookup()
+    matches = backlogs(items)
+    if not matches:
+        json_output(
+            [veans, "api", "POST", path, "--data", json.dumps({"title": "Backlog"})],
+            root,
+            "Backlog bucket creation",
+        )
+        items = lookup()
+        matches = backlogs(items)
     if len(matches) != 1:
         raise SafeStop("configured view must contain exactly one Backlog bucket")
     todo = [
@@ -594,6 +634,9 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
         root,
         "git common directory lookup",
     ))
+    local_tracker_config = not output(
+        [git, "ls-files", "--", ".veans.yml"], root, "tracker config lookup"
+    )
     context.update(worker=worker, branch=branch, worktree=str(worker_path))
 
     with WorkerLock(common / "agt-ticket-locks" / worker):
@@ -606,6 +649,8 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
             raise SafeStop("ticket is already In Review; inspect its canonical branch and worktree")
         if status in {"done", "scrapped"}:
             raise SafeStop(f"ticket is already {status}")
+        if local_tracker_config:
+            ignore_local_tracker_config(common)
 
         entries = worktrees(git, root)
         branch_exists, registration = inspect_worker(git, root, branch, worker_path, entries)
@@ -630,6 +675,8 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
                 if created.returncode != 0:
                     raise SafeStop(f"git worktree add failed (exit {created.returncode})")
                 context["stage"] = "worktree-created"
+            if local_tracker_config:
+                copy_local_tracker_config(root, worker_path)
             claim = json_output([veans, "claim", display_id], worker_path, "ticket claim")
             verify_claim(claim, project_id, view_id, requested_index, branch)
             context.update(stage="claimed", status="in-progress")
@@ -644,6 +691,8 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
                 if restored.returncode != 0:
                     raise SafeStop(f"git worktree restore failed (exit {restored.returncode})")
                 context["stage"] = "worktree-restored"
+            if local_tracker_config:
+                copy_local_tracker_config(root, worker_path)
         else:
             raise SafeStop(f"ticket status is not startable: {status}")
 
