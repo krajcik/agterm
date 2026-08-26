@@ -179,7 +179,7 @@ if name == "veans":
             "labels": (
                 []
                 if scenario == "doing_without_branch_label"
-                else [{"title": "veans:branch:agt/p6-33"}]
+                else [{"title": f"veans:branch:{os.environ['SMOKE_BRANCH']}"}]
             ),
         }
         tracker_path.write_text(json.dumps(claimed))
@@ -187,12 +187,12 @@ if name == "veans":
     elif args[:1] == ["update"]:
         if (
             scenario != "doing_without_branch_label"
-            or args[2:] != ["--label-add", "branch:agt/p6-33"]
+            or args[2:] != ["--label-add", f"branch:{os.environ['SMOKE_BRANCH']}"]
         ):
             print("unexpected veans update", file=sys.stderr)
             sys.exit(1)
         updated = json.loads(tracker_path.read_text())
-        updated["labels"] = [{"title": "veans:branch:agt/p6-33"}]
+        updated["labels"] = [{"title": f"veans:branch:{os.environ['SMOKE_BRANCH']}"}]
         tracker_path.write_text(json.dumps(updated))
         print(json.dumps(updated))
     else:
@@ -287,17 +287,23 @@ def write_shims(directory: Path) -> None:
 
 
 @contextmanager
-def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
+def smoke_case(
+    scenario: str = "happy", project: str = "sample", project_slug: str | None = None
+) -> Iterator[dict[str, Any]]:
     with tempfile.TemporaryDirectory(prefix="agt-ticket-smoke-") as temporary:
         root = Path(temporary).resolve()
-        main = root / "sample"
+        main = root / project
         caller = root / "caller"
         shims = root / "bin"
         log = root / "calls.jsonl"
         state = root / "session.json"
         tracker_state = root / "tracker.json"
         bucket_state = root / "bucket.txt"
-        worker = root / "sample-worktrees" / "p6-33"
+        project_slug = project_slug or project.lower()
+        worker_name = f"{project_slug}-33"
+        worker = root / f"{project}-worktrees" / worker_name
+        branch = f"agt/{worker_name}"
+        session_name = f"{project_slug} #33"
 
         main.mkdir()
         git(main, "init", "-b", "main")
@@ -331,6 +337,7 @@ def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
             "SMOKE_TRACKER_STATE": str(tracker_state),
             "SMOKE_BUCKET_STATE": str(bucket_state),
             "SMOKE_WORKER": str(worker),
+            "SMOKE_BRANCH": branch,
             "SMOKE_CODEX": str(shims / "codex"),
             "SMOKE_SCENARIO": scenario,
         })
@@ -345,6 +352,9 @@ def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
             "tracker_state": tracker_state,
             "bucket_state": bucket_state,
             "worker": worker,
+            "worker_name": worker_name,
+            "branch": branch,
+            "session_name": session_name,
             "env": env,
             "common": common,
         }
@@ -365,13 +375,18 @@ def set_claimed(case: dict[str, Any], bucket: int = 25, labels: list[str] | None
         "buckets": [{"id": bucket, "title": titles[bucket], "project_view_id": 24}],
         "labels": [
             {"title": title}
-            for title in (["veans:branch:agt/p6-33"] if labels is None else labels)
+            for title in ([f"veans:branch:{case['branch']}"] if labels is None else labels)
         ],
     }))
 
 
-def happy_path(task_id: str = "33", scenario: str = "happy") -> None:
-    with smoke_case(scenario) as case:
+def happy_path(
+    task_id: str = "33",
+    scenario: str = "happy",
+    project: str = "sample",
+    project_slug: str | None = None,
+) -> None:
+    with smoke_case(scenario, project, project_slug) as case:
         caller = case["caller"]
         env = case["env"]
         worker = case["worker"]
@@ -381,10 +396,10 @@ def happy_path(task_id: str = "33", scenario: str = "happy") -> None:
         result = invoke(caller, env, "start", task_id)
         assert result.returncode == 0, result.stderr
         assert f"ticket={display_id}" in result.stdout, result.stdout
-        assert "worker=p6-33" in result.stdout, result.stdout
+        assert f"worker={case['worker_name']}" in result.stdout, result.stdout
         assert f"worktree={worker}" in result.stdout, result.stdout
         assert "session=new-session" in result.stdout, result.stdout
-        assert git(worker, "branch", "--show-current") == "agt/p6-33"
+        assert git(worker, "branch", "--show-current") == case["branch"]
         assert git(worker, "rev-parse", "HEAD") == git(caller, "rev-parse", "HEAD")
 
         logged = calls(case)
@@ -402,7 +417,7 @@ def happy_path(task_id: str = "33", scenario: str = "happy") -> None:
         session_args = logged[4]["args"]
         assert session_args[session_args.index("--after") + 1] == "caller-session"
         assert session_args[session_args.index("--window") + 1] == "caller-window"
-        assert session_args[session_args.index("--name") + 1] == "p6-33"
+        assert session_args[session_args.index("--name") + 1] == case["session_name"]
         argv = shlex.split(session_args[session_args.index("--command") + 1])
         assert argv[:2] == ["/bin/zsh", "-lc"], argv
         command = shlex.split(argv[2])
@@ -423,7 +438,7 @@ def happy_path(task_id: str = "33", scenario: str = "happy") -> None:
         assert typed[typed.index("--target") + 1] == "new-session", typed
         assert typed[typed.index("--window") + 1] == "caller-window", typed
         assert "must never enter argv" not in " ".join(command)
-        assert not (case["common"] / "agt-ticket-locks" / "p6-33").exists()
+        assert not (case["common"] / "agt-ticket-locks" / case["worker_name"]).exists()
 
 
 def picker_path() -> None:
@@ -491,12 +506,12 @@ def doing_claim_without_branch_label() -> None:
         assert result.returncode == 0, result.stderr
         assert any(
             item["cmd"] == "veans"
-            and item["args"] == ["update", "#33", "--label-add", "branch:agt/p6-33"]
+            and item["args"] == ["update", "#33", "--label-add", "branch:agt/sample-33"]
             for item in calls(case)
         )
 
     with smoke_case("doing_without_branch_label") as case:
-        git(case["main"], "worktree", "add", "-b", "agt/p6-33", str(case["worker"]))
+        git(case["main"], "worktree", "add", "-b", "agt/sample-33", str(case["worker"]))
         set_claimed(case, labels=[])
         state = json.loads(case["tracker_state"].read_text())
         state["buckets"][0]["title"] = "Doing"
@@ -513,7 +528,7 @@ def assert_safe_stop(case: dict[str, Any], result: subprocess.CompletedProcess[s
         or item["cmd"] == "agtermctl" and item["args"][:2] == ["session", "new"]
         for item in calls(case)
     ), calls(case)
-    assert not (case["common"] / "agt-ticket-locks" / "p6-33").exists()
+    assert not (case["common"] / "agt-ticket-locks" / "sample-33").exists()
 
 
 def preflight_and_tracker_stops() -> None:
@@ -605,7 +620,7 @@ def preflight_and_tracker_stops() -> None:
 
 def git_and_lock_stops() -> None:
     with smoke_case() as case:
-        git(case["caller"], "branch", "agt/p6-33")
+        git(case["caller"], "branch", "agt/sample-33")
         result = invoke(case["caller"], case["env"], "start", "33")
         assert_safe_stop(case, result)
 
@@ -621,7 +636,7 @@ def git_and_lock_stops() -> None:
         assert_safe_stop(case, result)
 
     with smoke_case() as case:
-        lock = case["common"] / "agt-ticket-locks" / "p6-33"
+        lock = case["common"] / "agt-ticket-locks" / "sample-33"
         lock.mkdir(parents=True)
         (lock / "owner.json").write_text('{"pid": 123}\n')
         result = invoke(case["caller"], case["env"], "start", "33")
@@ -668,8 +683,8 @@ def partial_failures() -> None:
             assert result.returncode == 1, result.stderr
             assert stage in result.stderr, result.stderr
             assert case["worker"].is_dir(), scenario
-            assert git(case["worker"], "branch", "--show-current") == "agt/p6-33"
-            assert not (case["common"] / "agt-ticket-locks" / "p6-33").exists()
+            assert git(case["worker"], "branch", "--show-current") == "agt/sample-33"
+            assert not (case["common"] / "agt-ticket-locks" / "sample-33").exists()
             logged = calls(case)
             assert any(item["args"][:1] == ["claim"] for item in logged if item["cmd"] == "veans")
             if scenario != "claim_fail":
@@ -683,10 +698,10 @@ def partial_failures() -> None:
             assert result.returncode == 128 + getattr(signal, signal_name), result
             assert "stage=worktree-created" in result.stderr, result.stderr
             assert "ticket=#33" in result.stderr, result.stderr
-            assert "branch=agt/p6-33" in result.stderr, result.stderr
+            assert "branch=agt/sample-33" in result.stderr, result.stderr
             assert f"worktree={case['worker']}" in result.stderr, result.stderr
             assert case["worker"].is_dir(), signal_name
-            assert not (case["common"] / "agt-ticket-locks" / "p6-33").exists()
+            assert not (case["common"] / "agt-ticket-locks" / "sample-33").exists()
 
 
 def retries_and_reconciliation() -> None:
@@ -710,12 +725,12 @@ def retries_and_reconciliation() -> None:
         assert sum(item["args"][:2] == ["session", "new"] for item in calls(case) if item["cmd"] == "agtermctl") == 2
 
     with smoke_case() as case:
-        git(case["caller"], "branch", "agt/p6-33")
+        git(case["caller"], "branch", "agt/sample-33")
         set_claimed(case)
         (case["caller"] / "untracked").write_text("dirty\n")
         result = invoke(case["caller"], case["env"], "start", "33")
         assert result.returncode == 0, result.stderr
-        assert git(case["worker"], "branch", "--show-current") == "agt/p6-33"
+        assert git(case["worker"], "branch", "--show-current") == "agt/sample-33"
 
     with smoke_case() as case:
         first = invoke(case["caller"], case["env"], "start", "33")
@@ -735,11 +750,11 @@ def retries_and_reconciliation() -> None:
             second = invoke(case["caller"], case["env"], "start", "33")
             assert second.returncode == 1, (scenario, second.stderr)
             if scenario == "non_codex_session":
-                assert 'name="p6-33"' in second.stderr, second.stderr
+                assert 'name="sample #33"' in second.stderr, second.stderr
                 assert "`veans show '#33'`" in second.stderr, second.stderr
                 assert "`git worktree list --porcelain`" in second.stderr, second.stderr
             else:
-                assert "new-session:p6-33:codex" in second.stderr, second.stderr
+                assert "new-session:sample #33:codex" in second.stderr, second.stderr
                 assert "second-session:duplicate:codex" in second.stderr, second.stderr
             assert sum(
                 item["args"][:2] == ["session", "new"]
@@ -747,7 +762,7 @@ def retries_and_reconciliation() -> None:
                 if item["cmd"] == "agtermctl"
             ) == 1
 
-    for labels in ([], ["veans:branch:other"], ["veans:branch:agt/p6-33", "veans:branch:other"]):
+    for labels in ([], ["veans:branch:other"], ["veans:branch:agt/sample-33", "veans:branch:other"]):
         with smoke_case() as case:
             first = invoke(case["caller"], case["env"], "start", "33")
             assert first.returncode == 0, first.stderr
@@ -776,6 +791,7 @@ def main() -> None:
     happy_path("PROJECT-33")
     happy_path("33", "hostile_identifier")
     happy_path("33", "js_codex")
+    happy_path(project="Other Project!", project_slug="other-project")
     picker_path()
     creates_missing_backlog()
     local_tracker_config()
