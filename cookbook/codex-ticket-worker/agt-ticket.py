@@ -588,7 +588,8 @@ def reconcile_session(
     codex_argv = [codex]
     if Path(codex).suffix == ".js":
         codex_argv.insert(0, executable("node"))
-    session_command = shlex.join([*codex_argv, "-C", str(worker_path)])
+    codex_command = shlex.join([*codex_argv, "-C", str(worker_path)])
+    session_command = shlex.join(["/bin/zsh", "-lc", f"exec {codex_command}"])
     session_result = json_output(
         [
             agtermctl,
@@ -654,6 +655,15 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
     root_text = output([git, "rev-parse", "--show-toplevel"], Path.cwd(), "git repository lookup")
     root = Path(root_text)
     project_id, view_id, todo_id = parse_config(root)
+    tracker_config_tracked = bool(
+        output([git, "ls-files", "--", ".veans.yml"], root, "tracker config lookup")
+    )
+    if tracker_config_tracked and output(
+        [git, "status", "--porcelain", "--", ".veans.yml"],
+        root,
+        "tracker config status lookup",
+    ):
+        raise SafeStop("tracked .veans.yml must match HEAD when starting a worker")
     veans = executable("veans")
     agtermctl = executable("agtermctl", os.environ.get("AGTERMCTL", ""))
     codex = executable("codex")
@@ -680,9 +690,7 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
         root,
         "git common directory lookup",
     ))
-    local_tracker_config = not output(
-        [git, "ls-files", "--", ".veans.yml"], root, "tracker config lookup"
-    )
+    local_tracker_config = not tracker_config_tracked
     context.update(worker=worker, branch=branch, worktree=str(worker_path))
 
     with WorkerLock(common / "agt-ticket-locks" / worker):
@@ -711,8 +719,6 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
                 branch_now = output([git, "branch", "--show-current"], root, "current branch lookup")
                 if not branch_now:
                     raise SafeStop("caller must be on a named branch when creating a worker")
-                if output([git, "status", "--porcelain"], root, "working tree lookup"):
-                    raise SafeStop("caller worktree must be clean when creating a worker")
                 caller_head = output([git, "rev-parse", "HEAD"], root, "caller HEAD lookup")
                 worker_path.parent.mkdir(parents=True, exist_ok=True)
                 created = run(

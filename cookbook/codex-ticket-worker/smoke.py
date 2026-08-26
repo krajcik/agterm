@@ -223,6 +223,10 @@ elif name == "agtermctl":
         if state_path.exists():
             state = json.loads(state_path.read_text())
             command = shlex.split(state["command"])
+            if command[:2] == ["/bin/zsh", "-lc"]:
+                command = shlex.split(command[2])
+                if command[:1] == ["exec"]:
+                    command = command[1:]
             foreground = command
             if scenario == "node_wrapper":
                 foreground = ["/usr/local/bin/node", os.environ["SMOKE_CODEX"], *command[1:]]
@@ -305,7 +309,7 @@ def smoke_case(scenario: str = "happy") -> Iterator[dict[str, Any]]:
             "    done: 26\n    scrapped: 28\n"
         )
         (main / "tracked").write_text("base\n")
-        git(main, "add", ".veans.yml", "tracked")
+        git(main, "add", "-f", ".veans.yml", "tracked")
         git(main, "commit", "-m", "base")
         git(main, "worktree", "add", "-b", "feature", str(caller))
         write_shims(shims)
@@ -400,22 +404,25 @@ def happy_path(task_id: str = "33", scenario: str = "happy") -> None:
         assert session_args[session_args.index("--window") + 1] == "caller-window"
         assert session_args[session_args.index("--name") + 1] == "p6-33"
         argv = shlex.split(session_args[session_args.index("--command") + 1])
+        assert argv[:2] == ["/bin/zsh", "-lc"], argv
+        command = shlex.split(argv[2])
         if scenario == "js_codex":
-            assert argv == [
+            assert command == [
+                "exec",
                 str(shims / "node"),
                 str(shims / "codex.js"),
                 "-C",
                 str(worker),
-            ], argv
+            ], command
         else:
-            assert argv == [str(shims / "codex"), "-C", str(worker)], argv
+            assert command == ["exec", str(shims / "codex"), "-C", str(worker)], command
         typed = logged[6]["args"]
         prompt = typed[2]
         assert prompt.startswith(f"Реализуй тикет Vikunja {display_id}."), prompt
         assert "\n" not in prompt and "\r" not in prompt, prompt
         assert typed[typed.index("--target") + 1] == "new-session", typed
         assert typed[typed.index("--window") + 1] == "caller-window", typed
-        assert "must never enter argv" not in " ".join(argv)
+        assert "must never enter argv" not in " ".join(command)
         assert not (case["common"] / "agt-ticket-locks" / "p6-33").exists()
 
 
@@ -560,9 +567,25 @@ def preflight_and_tracker_stops() -> None:
         assert_safe_stop(case, result)
 
     with smoke_case() as case:
+        caller_head = git(case["caller"], "rev-parse", "HEAD")
+        (case["caller"] / "tracked").write_text("unstaged\n")
+        (case["caller"] / "staged").write_text("staged\n")
+        git(case["caller"], "add", "staged")
         (case["caller"] / "untracked").write_text("dirty\n")
         result = invoke(case["caller"], case["env"], "start", "33")
+        assert result.returncode == 0, result.stderr
+        assert git(case["worker"], "rev-parse", "HEAD") == caller_head
+        assert (case["worker"] / "tracked").read_text() == "base\n"
+        assert not (case["worker"] / "staged").exists()
+        assert not (case["worker"] / "untracked").exists()
+
+    with smoke_case() as case:
+        (case["caller"] / ".veans.yml").write_text(
+            "project_id: 7\nview_id: 24\nbuckets:\n    todo: 24\n"
+        )
+        result = invoke(case["caller"], case["env"], "start", "33")
         assert_safe_stop(case, result)
+        assert "tracked .veans.yml must match HEAD" in result.stderr, result.stderr
 
     tracker_scenarios = (
         "invalid_bucket_shape",

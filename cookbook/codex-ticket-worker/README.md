@@ -66,15 +66,17 @@ and exits 2.
 
 ## How it works
 
-For a new Backlog or Todo ticket, the caller must be on a clean named branch. The command creates the
-canonical worktree from the caller's local HEAD, runs `veans claim` inside it, then creates a Session
-with Codex bound through `session new --command`. After confirming Codex is in the foreground, it types
-the Russian draft into that exact Session without Enter. Existing Sessions are selected without typing
-the prompt again.
+For a new Backlog or Todo ticket, the caller must be on a named branch. The command creates the canonical
+worktree from the caller's committed local HEAD, ignoring staged, unstaged, and untracked caller changes.
+It then runs `veans claim` inside the worker and creates a Session with Codex bound through
+`session new --command`. Codex starts through login zsh so hooks and commands receive the user's profile
+`PATH`; `exec` keeps Codex as the Session's foreground process. After confirming Codex is in the
+foreground, the command types the Russian draft into that exact Session without Enter. Existing Sessions
+are selected without typing the prompt again.
 
-An untracked root `.veans.yml` is the one permitted exception to the clean-worktree check. The command
-adds `/.veans.yml` to the shared Git `info/exclude` and copies the config into the worker, so both
-worktrees stay clean and `veans` resolves the same project from either one.
+A tracked root `.veans.yml` must match HEAD so picker lookup and worker claiming cannot resolve different
+projects. An untracked root `.veans.yml` is added to the shared Git `info/exclude` and copied into the
+worker, so both worktrees stay clean and `veans` resolves the same project from either one.
 
 On every retry, the command holds a per-worker directory lock and compares the ticket bucket and exact
 `veans:branch:` label with `git worktree list --porcelain` and the live agterm tree:
