@@ -157,7 +157,7 @@ if name == "veans":
             time.sleep(0.1)
             sys.exit(0)
         if scenario == "claim_fail":
-            print("claim failed", file=sys.stderr)
+            print("tracker rejected claim", file=sys.stderr)
             sys.exit(1)
         expected = Path(os.environ["SMOKE_WORKER"])
         if Path.cwd() != expected:
@@ -484,6 +484,18 @@ def local_tracker_config() -> None:
         assert git(case["worker"], "status", "--porcelain") == ""
         assert "/.veans.yml" in (case["common"] / "info" / "exclude").read_text().splitlines()
 
+    with smoke_case("claim_fail") as case:
+        git(case["caller"], "rm", "--cached", ".veans.yml")
+        git(case["caller"], "commit", "-m", "keep tracker config local")
+        first = invoke(case["caller"], case["env"], "start", "33")
+        assert first.returncode == 1, first.stderr
+        updated = case["caller"] / ".veans.yml"
+        updated.write_text("server: http://127.0.0.1:3456\n" + updated.read_text())
+        case["env"]["SMOKE_SCENARIO"] = "happy"
+        second = invoke(case["caller"], case["env"], "start", "33")
+        assert second.returncode == 0, second.stderr
+        assert (case["worker"] / ".veans.yml").read_text() == updated.read_text()
+
 
 def doing_claim_without_branch_label() -> None:
     with smoke_case("doing_without_branch_label") as case:
@@ -667,6 +679,8 @@ def partial_failures() -> None:
             result = invoke(case["caller"], case["env"], "start", "33")
             assert result.returncode == 1, result.stderr
             assert stage in result.stderr, result.stderr
+            if scenario == "claim_fail":
+                assert "tracker rejected claim" in result.stderr, result.stderr
             assert case["worker"].is_dir(), scenario
             assert git(case["worker"], "branch", "--show-current") == "agt/p6-33"
             assert not (case["common"] / "agt-ticket-locks" / "p6-33").exists()

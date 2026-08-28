@@ -46,7 +46,10 @@ def run(
 def output(argv: list[str], cwd: Path, label: str) -> str:
     result = run(argv, cwd)
     if result.returncode != 0:
-        raise SafeStop(f"{label} failed (exit {result.returncode})")
+        detail = result.stderr.strip().rsplit("\n", 1)[-1][:1000]
+        raise SafeStop(
+            f"{label} failed (exit {result.returncode}){f': {detail}' if detail else ''}"
+        )
     return result.stdout.strip()
 
 
@@ -120,11 +123,12 @@ def ignore_local_tracker_config(common: Path) -> None:
 
 
 def copy_local_tracker_config(root: Path, worker: Path) -> None:
+    source = root / ".veans.yml"
     target = worker / ".veans.yml"
-    if target.exists():
-        return
     try:
-        shutil.copy2(root / ".veans.yml", target)
+        if source.is_symlink() or target.is_symlink():
+            raise OSError
+        shutil.copy2(source, target)
     except OSError:
         raise SafeStop(f"could not copy tracker config into worker: {target}") from None
 
