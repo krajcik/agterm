@@ -218,7 +218,12 @@ class WorkerLock:
 
 
 def find_source_buckets(
-    veans: str, root: Path, project_id: int, view_id: int, todo_id: int
+    veans: str,
+    root: Path,
+    project_id: int,
+    view_id: int,
+    todo_id: int,
+    create_backlog: bool,
 ) -> dict[int, str]:
     path = f"/projects/{project_id}/views/{view_id}/buckets"
 
@@ -257,7 +262,7 @@ def find_source_buckets(
 
     items = lookup()
     matches = backlogs(items)
-    if not matches:
+    if not matches and create_backlog:
         json_output(
             [veans, "api", "POST", path, "--data", json.dumps({"title": "Backlog"})],
             root,
@@ -265,8 +270,10 @@ def find_source_buckets(
         )
         items = lookup()
         matches = backlogs(items)
-    if len(matches) != 1:
-        raise SafeStop("configured view must contain exactly one Backlog bucket")
+    if len(matches) > 1:
+        raise SafeStop("configured view contains multiple Backlog buckets")
+    if create_backlog and not matches:
+        raise SafeStop("configured view is missing Backlog after creation")
     todo = [
         item
         for item in items
@@ -278,9 +285,12 @@ def find_source_buckets(
     ]
     if len(todo) != 1:
         raise SafeStop("configured Todo bucket is missing from the configured view")
-    if matches[0]["id"] == todo_id:
+    if matches and matches[0]["id"] == todo_id:
         raise SafeStop("Backlog and Todo must be different buckets")
-    return {matches[0]["id"]: "Backlog", todo_id: todo[0]["title"]}
+    sources = {todo_id: todo[0]["title"]}
+    if matches:
+        sources = {matches[0]["id"]: "Backlog", **sources}
+    return sources
 
 
 def source_bucket_title(task: Any, view_id: int, sources: dict[int, str]) -> str | None:
@@ -380,7 +390,14 @@ def pick_ticket(
                 (
                     bucket_title != "Backlog",
                     -index,
-                    {"id": display_id, "label": f"{display_id}  {title}", "subtitle": bucket_title},
+                    {
+                        "id": display_id,
+                        "label": f"{display_id}  {title}",
+                        "subtitle": (
+                            f"{bucket_title} · may create Backlog · claim → In Progress · "
+                            "add branch label · Codex may comment and move to In Review"
+                        ),
+                    },
                 )
             )
     if not candidates:
@@ -391,7 +408,7 @@ def pick_ticket(
             agtermctl,
             "pick",
             "--prompt",
-            "Choose ticket",
+            "Start ticket — selection approves Vikunja changes",
             "--window",
             os.environ["AGTERM_WINDOW_ID"],
             "--socket",
@@ -673,9 +690,15 @@ def start(raw_id: str | None, context: dict[str, str]) -> int:
         not os.environ.get(key) for key in required_environment
     ):
         raise SafeStop("run inside an agterm session with its session, window, and socket identifiers")
-    sources = find_source_buckets(veans, root, project_id, view_id, todo_id)
+    sources = find_source_buckets(
+        veans, root, project_id, view_id, todo_id, create_backlog=raw_id is not None
+    )
     if raw_id is None:
         raw_id = pick_ticket(veans, agtermctl, root, project_id, view_id, sources)
+        if "Backlog" not in sources.values():
+            sources = find_source_buckets(
+                veans, root, project_id, view_id, todo_id, create_backlog=True
+            )
     ticket_arg, requested_index = normalize_task_id(raw_id)
     context["ticket"] = ticket_arg
     display_id = ticket_arg

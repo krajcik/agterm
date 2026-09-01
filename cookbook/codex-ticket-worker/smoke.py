@@ -30,6 +30,7 @@ from pathlib import Path
 name = Path(sys.argv[0]).name
 args = sys.argv[1:]
 scenario = os.environ.get("SMOKE_SCENARIO", "happy")
+missing_backlog = scenario.startswith("missing_backlog")
 log_path = Path(os.environ["SMOKE_LOG"])
 tracker_path = Path(os.environ["SMOKE_TRACKER_STATE"])
 bucket_path = Path(os.environ["SMOKE_BUCKET_STATE"])
@@ -43,7 +44,7 @@ if name == "veans":
             {"id": 91, "title": "Backlog", "project_view_id": 24},
             {"id": 24, "title": "To-Do", "project_view_id": 24},
         ]
-        if scenario == "missing_backlog" and not bucket_path.exists():
+        if missing_backlog and not bucket_path.exists():
             items = items[1:]
         elif scenario == "duplicate_backlog":
             items.append({"id": 92, "title": "Backlog", "project_view_id": 24})
@@ -56,7 +57,7 @@ if name == "veans":
             print(json.dumps({"items": items, "total": total}))
     elif args[:2] == ["api", "POST"]:
         if (
-            scenario != "missing_backlog"
+            not missing_backlog
             or args[2:4] != ["/projects/6/views/24/buckets", "--data"]
             or json.loads(args[4]) != {"title": "Backlog"}
         ):
@@ -70,10 +71,18 @@ if name == "veans":
                 "project_id": 6,
                 "index": 33,
                 "done": False,
-                "title": "Todo task" if scenario == "picker_todo" else "Backlog task",
+                "title": (
+                    "Todo task"
+                    if scenario in {"picker_todo", "missing_backlog_picker"}
+                    else "Backlog task"
+                ),
                 "buckets": [{
-                    "id": 24 if scenario == "picker_todo" else 91,
-                    "title": "To-Do" if scenario == "picker_todo" else "Backlog",
+                    "id": 24 if scenario in {"picker_todo", "missing_backlog_picker"} else 91,
+                    "title": (
+                        "To-Do"
+                        if scenario in {"picker_todo", "missing_backlog_picker"}
+                        else "Backlog"
+                    ),
                     "project_view_id": 24,
                 }],
             },
@@ -131,14 +140,14 @@ if name == "veans":
             "buckets": [{
                 "id": (
                     92 if scenario == "outside_backlog"
-                    else 24 if scenario == "picker_todo"
+                    else 24 if scenario in {"picker_todo", "missing_backlog_picker"}
                     else 27 if scenario == "in_review_ticket"
                     else 26 if scenario == "done_ticket"
                     else 28 if scenario == "scrapped_ticket"
                     else 91
                 ),
                 "title": (
-                    "To-Do" if scenario == "picker_todo"
+                    "To-Do" if scenario in {"picker_todo", "missing_backlog_picker"}
                     else "In Review" if scenario == "in_review_ticket"
                     else "Done" if scenario == "done_ticket"
                     else "Scrapped" if scenario == "scrapped_ticket"
@@ -200,7 +209,7 @@ if name == "veans":
         sys.exit(1)
 elif name == "agtermctl":
     if args[:1] == ["pick"]:
-        if scenario == "picker_cancel":
+        if scenario in {"picker_cancel", "missing_backlog_cancel"}:
             sys.exit(2)
         print(json.dumps({"result": "picked", "id": "#999" if scenario == "picker_unknown" else "#33"}))
     elif args[:2] == ["session", "new"]:
@@ -442,17 +451,24 @@ def happy_path(
 
 
 def picker_path() -> None:
+    effects = (
+        "may create Backlog · claim → In Progress · add branch label · "
+        "Codex may comment and move to In Review"
+    )
     with smoke_case() as case:
         result = invoke(case["caller"], case["env"], "start")
         assert result.returncode == 0, result.stderr
         logged = calls(case)
         picker = next(item for item in logged if item["cmd"] == "agtermctl" and item["args"][:1] == ["pick"])
+        assert picker["args"][picker["args"].index("--prompt") + 1] == (
+            "Start ticket — selection approves Vikunja changes"
+        ), picker
         rows = json.loads(picker["stdin"])
         assert rows == [
-            {"id": "#37", "label": "#37  Fresh backlog task", "subtitle": "Backlog"},
-            {"id": "#33", "label": "#33  Backlog task", "subtitle": "Backlog"},
-            {"id": "#38", "label": "#38  Fresh todo task", "subtitle": "To-Do"},
-            {"id": "#34", "label": "#34  Todo task", "subtitle": "To-Do"},
+            {"id": "#37", "label": "#37  Fresh backlog task", "subtitle": f"Backlog · {effects}"},
+            {"id": "#33", "label": "#33  Backlog task", "subtitle": f"Backlog · {effects}"},
+            {"id": "#38", "label": "#38  Fresh todo task", "subtitle": f"To-Do · {effects}"},
+            {"id": "#34", "label": "#34  Todo task", "subtitle": f"To-Do · {effects}"},
         ], rows
         assert ("veans", ["show", "#33"]) in [
             (item["cmd"], item["args"][:2]) for item in logged
@@ -463,13 +479,39 @@ def picker_path() -> None:
         assert result.returncode == 0, result.stderr
         picker = next(item for item in calls(case) if item["cmd"] == "agtermctl" and item["args"][:1] == ["pick"])
         rows = json.loads(picker["stdin"])
-        assert next(row for row in rows if row["id"] == "#33")["subtitle"] == "To-Do", rows
+        assert next(row for row in rows if row["id"] == "#33")["subtitle"] == (
+            f"To-Do · {effects}"
+        ), rows
 
     for scenario in ("picker_empty", "picker_cancel", "picker_unknown"):
         with smoke_case(scenario) as case:
             result = invoke(case["caller"], case["env"], "start")
             assert result.returncode == 1, (scenario, result.stderr)
             assert not any(item["args"][:1] == ["claim"] for item in calls(case) if item["cmd"] == "veans")
+
+    with smoke_case("missing_backlog_picker") as case:
+        result = invoke(case["caller"], case["env"], "start")
+        assert result.returncode == 0, result.stderr
+        logged = calls(case)
+        picker_index = next(
+            index
+            for index, item in enumerate(logged)
+            if item["cmd"] == "agtermctl" and item["args"][:1] == ["pick"]
+        )
+        create_index = next(
+            index
+            for index, item in enumerate(logged)
+            if item["cmd"] == "veans" and item["args"][:2] == ["api", "POST"]
+        )
+        assert picker_index < create_index, (picker_index, create_index, logged)
+
+    with smoke_case("missing_backlog_cancel") as case:
+        result = invoke(case["caller"], case["env"], "start")
+        assert result.returncode == 1, result.stderr
+        assert not any(
+            item["cmd"] == "veans" and item["args"][:2] == ["api", "POST"]
+            for item in calls(case)
+        ), calls(case)
 
 
 def creates_missing_backlog() -> None:

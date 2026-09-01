@@ -7,8 +7,8 @@ Choose a Vikunja Backlog or Todo ticket and run it in an isolated Codex worktree
 `agt-ticket start [ID]` starts or resumes one deterministic worker. With an ID it goes straight to that
 ticket. Without an ID it opens the blocking native agterm picker with one flat list of open Backlog and
 Todo tickets; Backlog comes first, and each bucket is ordered from newest to oldest ticket. Each row
-shows the source bucket in its subtitle. If the configured view has no `Backlog` bucket, the command
-creates it before continuing.
+shows the source bucket and the tracker writes that selection approves. If the configured view has no
+`Backlog` bucket, the command creates it only after a ticket is selected.
 
 The worker identity is always `<project>-<index>`, using a filesystem-safe form of the main worktree
 name, with branch `agt/<project>-<index>` and sibling worktree `<main>-worktrees/<project>-<index>`.
@@ -59,7 +59,9 @@ agt-ticket start PROJECT-129
 
 The no-ID form offers only unfinished tasks whose single membership in the configured view is either
 Backlog or Todo. Picker cancellation, an empty list, or an unknown result exits 1 without changing
-Vikunja, Git, or agterm.
+Vikunja, Git, or agterm. Selecting a row, or supplying an ID directly, approves creating a missing
+Backlog bucket, claiming the ticket, adding its branch label, and allowing Codex to comment and move it
+to In Review.
 
 Exit 0 means a new Codex Session was confirmed or an existing one was selected. Exit 1 is an operational
 safe stop with the last confirmed state on stderr. Invalid syntax prints `usage: agt-ticket start [ID]`
@@ -111,8 +113,9 @@ comments are never read; titles are sent only to the local picker.
 The picker is one flat native list because the public `agtermctl pick` contract has no tabs or Tab event.
 This recipe does not change or rebuild AgTerm and does not provide its own TUI.
 
-The first run may create the `Backlog` bucket. Creating a new worker also adds a branch and worktree,
-claims the ticket, and opens a Session. Partial failures preserve completed steps for the next retry.
+After selection, the first run may create the `Backlog` bucket. Creating a new worker also adds a branch
+and worktree, claims the ticket, and opens a Session. Partial failures preserve completed steps for the
+next retry.
 For an untracked tracker config, it also appends `/.veans.yml` to the shared Git `info/exclude` and
 copies the file into the worker. The recipe never removes worktrees, deletes branches, reverses claims,
 closes Sessions, stashes, fetches, pulls, rebases, prunes stale metadata, or automatically removes a
